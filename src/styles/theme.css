@@ -1,84 +1,61 @@
-@custom-variant dark (&:is(.dark *));
+/* Tour Arcade: a game-show stage at night.
+   Indigo stage, violet panels, marquee-bulb yellow marks whose turn it is. */
 
 :root {
-  --font-size: 16px;
-  --background: #ffffff;
-  --foreground: oklch(0.145 0 0);
-  --card: #ffffff;
-  --card-foreground: oklch(0.145 0 0);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.145 0 0);
-  --primary: #030213;
-  --primary-foreground: oklch(1 0 0);
-  --secondary: oklch(0.95 0.0058 264.53);
-  --secondary-foreground: #030213;
-  --muted: #ececf0;
-  --muted-foreground: #717182;
-  --accent: #e9ebef;
-  --accent-foreground: #030213;
-  --destructive: #d4183d;
-  --destructive-foreground: #ffffff;
-  --border: rgba(0, 0, 0, 0.1);
-  --input: transparent;
-  --input-background: #f3f3f5;
-  --switch-background: #cbced4;
-  --font-weight-medium: 500;
-  --font-weight-normal: 400;
-  --ring: oklch(0.708 0 0);
-  --chart-1: oklch(0.646 0.222 41.116);
-  --chart-2: oklch(0.6 0.118 184.704);
-  --chart-3: oklch(0.398 0.07 227.392);
-  --chart-4: oklch(0.828 0.189 84.429);
-  --chart-5: oklch(0.769 0.188 70.08);
-  --radius: 0.625rem;
-  --sidebar: oklch(0.985 0 0);
-  --sidebar-foreground: oklch(0.145 0 0);
-  --sidebar-primary: #030213;
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.97 0 0);
-  --sidebar-accent-foreground: oklch(0.205 0 0);
-  --sidebar-border: oklch(0.922 0 0);
-  --sidebar-ring: oklch(0.708 0 0);
-}
+  --stage: #1b1740;
+  --stage-deep: #130f30;
+  --panel: #262158;
+  --panel-raised: #302a6b;
+  --line: #3e377f;
+  --chalk: #f3f0ff;
+  --haze: #aaa3d9;
+  --bulb: #ffc83d;
+  --bulb-glow: rgba(255, 200, 61, 0.35);
+  --good: #3ddc97;
+  --bad: #ff5d73;
 
-.dark {
-  --background: oklch(0.145 0 0);
-  --foreground: oklch(0.985 0 0);
-  --card: oklch(0.145 0 0);
-  --card-foreground: oklch(0.985 0 0);
-  --popover: oklch(0.145 0 0);
-  --popover-foreground: oklch(0.985 0 0);
-  --primary: oklch(0.985 0 0);
-  --primary-foreground: oklch(0.205 0 0);
-  --secondary: oklch(0.269 0 0);
-  --secondary-foreground: oklch(0.985 0 0);
-  --muted: oklch(0.269 0 0);
-  --muted-foreground: oklch(0.708 0 0);
-  --accent: oklch(0.269 0 0);
-  --accent-foreground: oklch(0.985 0 0);
-  --destructive: oklch(0.396 0.141 25.723);
-  --destructive-foreground: oklch(0.637 0.237 25.331);
-  --border: oklch(0.269 0 0);
-  --input: oklch(0.269 0 0);
-  --ring: oklch(0.439 0 0);
-  --font-weight-medium: 500;
+  /* Tokens the shared UI components read. */
+  --font-size: 16px;
+  --background: var(--stage);
+  --foreground: var(--chalk);
+  --card: var(--panel);
+  --card-foreground: var(--chalk);
+  --popover: var(--panel-raised);
+  --popover-foreground: var(--chalk);
+  --primary: var(--bulb);
+  --primary-foreground: var(--stage-deep);
+  --secondary: var(--panel-raised);
+  --secondary-foreground: var(--chalk);
+  --muted: var(--panel);
+  --muted-foreground: var(--haze);
+  --accent: var(--panel-raised);
+  --accent-foreground: var(--chalk);
+  --destructive: var(--bad);
+  --destructive-foreground: var(--stage-deep);
+  --border: var(--line);
+  --input: var(--line);
+  --input-background: var(--stage-deep);
+  --switch-background: var(--line);
+  --ring: var(--bulb);
+  --radius: 0.75rem;
+  --font-weight-medium: 600;
   --font-weight-normal: 400;
-  --chart-1: oklch(0.488 0.243 264.376);
-  --chart-2: oklch(0.696 0.17 162.48);
-  --chart-3: oklch(0.769 0.188 70.08);
-  --chart-4: oklch(0.627 0.265 303.9);
-  --chart-5: oklch(0.645 0.246 16.439);
-  --sidebar: oklch(0.205 0 0);
-  --sidebar-foreground: oklch(0.985 0 0);
-  --sidebar-primary: oklch(0.488 0.243 264.376);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.269 0 0);
-  --sidebar-accent-foreground: oklch(0.985 0 0);
-  --sidebar-border: oklch(0.269 0 0);
-  --sidebar-ring: oklch(0.439 0 0);
 }
 
 @theme inline {
+  --color-stage: var(--stage);
+  --color-stage-deep: var(--stage-deep);
+  --color-panel: var(--panel);
+  --color-panel-raised: var(--panel-raised);
+  --color-line: var(--line);
+  --color-chalk: var(--chalk);
+  --color-haze: var(--haze);
+  --color-bulb: var(--bulb);
+  --color-good: var(--good);
+  --color-bad: var(--bad);
+  --font-display: 'Bricolage Grotesque', ui-sans-serif, system-ui, sans-serif;
+  --font-sans: 'Instrument Sans', ui-sans-serif, system-ui, sans-serif;
+
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-card: var(--card);
@@ -100,82 +77,119 @@
   --color-input-background: var(--input-background);
   --color-switch-background: var(--switch-background);
   --color-ring: var(--ring);
-  --color-chart-1: var(--chart-1);
-  --color-chart-2: var(--chart-2);
-  --color-chart-3: var(--chart-3);
-  --color-chart-4: var(--chart-4);
-  --color-chart-5: var(--chart-5);
   --radius-sm: calc(var(--radius) - 4px);
   --radius-md: calc(var(--radius) - 2px);
   --radius-lg: var(--radius);
   --radius-xl: calc(var(--radius) + 4px);
-  --color-sidebar: var(--sidebar);
-  --color-sidebar-foreground: var(--sidebar-foreground);
-  --color-sidebar-primary: var(--sidebar-primary);
-  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
-  --color-sidebar-accent: var(--sidebar-accent);
-  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
-  --color-sidebar-border: var(--sidebar-border);
-  --color-sidebar-ring: var(--sidebar-ring);
 }
 
 @layer base {
   * {
     @apply border-border outline-ring/50;
   }
-
-  body {
-    @apply bg-background text-foreground;
-  }
-
-  /**
-  * Default typography styles for HTML elements (h1-h4, p, label, button, input).
-  * These are in @layer base, so Tailwind utility classes (like text-sm, text-lg) automatically override them.
-  */
-
   html {
     font-size: var(--font-size);
+    color-scheme: dark;
+  }
+  body {
+    @apply bg-background text-foreground font-sans antialiased;
+    min-height: 100dvh;
+    /* Stage lighting: one warm spot from above, falling into deep indigo. */
+    background:
+      radial-gradient(ellipse 80% 45% at 50% -10%, rgba(255, 200, 61, 0.10), transparent 70%),
+      linear-gradient(var(--stage), var(--stage-deep));
+    background-attachment: fixed;
+  }
+  h1, h2, h3 {
+    font-family: var(--font-display);
+    line-height: 1.1;
+    letter-spacing: -0.01em;
+  }
+  :focus-visible {
+    outline: 3px solid var(--bulb);
+    outline-offset: 2px;
+  }
+}
+
+@layer components {
+  .panel {
+    background: color-mix(in srgb, var(--panel) 88%, transparent);
+    border: 1px solid var(--line);
+    border-radius: 1.25rem;
+  }
+  .field {
+    width: 100%;
+    background: var(--stage-deep);
+    border: 1px solid var(--line);
+    border-radius: 0.75rem;
+    padding: 0.75rem 1rem;
+    color: var(--chalk);
+  }
+  .field::placeholder { color: color-mix(in srgb, var(--haze) 60%, transparent); }
+  .field:focus { border-color: var(--bulb); outline: none; box-shadow: 0 0 0 3px var(--bulb-glow); }
+
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    border-radius: 0.75rem;
+    padding: 0.625rem 1.125rem;
+    font-weight: 600;
+    transition: background-color 120ms, transform 80ms, box-shadow 120ms;
+    cursor: pointer;
+  }
+  .btn:active:not(:disabled) { transform: translateY(1px); }
+  .btn:disabled { opacity: 0.4; cursor: not-allowed; }
+  .btn-bulb { background: var(--bulb); color: var(--stage-deep); box-shadow: 0 0 0 0 var(--bulb-glow); }
+  .btn-bulb:hover:not(:disabled) { box-shadow: 0 0 24px var(--bulb-glow); }
+  .btn-quiet { background: var(--panel-raised); color: var(--chalk); border: 1px solid var(--line); }
+  .btn-quiet:hover:not(:disabled) { background: color-mix(in srgb, var(--panel-raised) 80%, white 8%); }
+  .btn-good { background: var(--good); color: var(--stage-deep); }
+  .btn-bad { background: var(--bad); color: var(--stage-deep); }
+  .btn-text { color: var(--haze); padding-inline: 0.5rem; }
+  .btn-text:hover { color: var(--chalk); }
+
+  .score { font-family: var(--font-display); font-variant-numeric: tabular-nums; font-weight: 800; }
+
+  /* Marquee bulbs: the row of lights along a stage sign. */
+  .marquee {
+    height: 10px;
+    background-image: radial-gradient(circle, var(--bulb) 0 3px, transparent 3.5px);
+    background-size: 22px 10px;
+    filter: drop-shadow(0 0 4px var(--bulb-glow));
   }
 
-  h1 {
-    font-size: var(--text-2xl);
-    font-weight: var(--font-weight-medium);
-    line-height: 1.5;
+  /* The buzzer: a real arcade button, pressed down when used. */
+  .buzzer {
+    width: min(68vw, 15rem);
+    aspect-ratio: 1;
+    border-radius: 9999px;
+    background: radial-gradient(circle at 50% 35%, #ff8a99, var(--bad) 55%, #c93049);
+    box-shadow:
+      0 14px 0 #8c1f33,
+      0 22px 40px rgba(0, 0, 0, 0.5),
+      inset 0 -6px 16px rgba(0, 0, 0, 0.25);
+    color: white;
+    font-family: var(--font-display);
+    font-weight: 800;
+    font-size: 2rem;
+    transition: transform 70ms, box-shadow 70ms;
+  }
+  .buzzer:active:not(:disabled) {
+    transform: translateY(12px);
+    box-shadow: 0 2px 0 #8c1f33, 0 6px 16px rgba(0, 0, 0, 0.5), inset 0 -4px 10px rgba(0, 0, 0, 0.3);
+  }
+  .buzzer:disabled {
+    filter: grayscale(0.85) brightness(0.7);
+    transform: translateY(12px);
+    box-shadow: 0 2px 0 #4a3d5c;
+    cursor: not-allowed;
   }
 
-  h2 {
-    font-size: var(--text-xl);
-    font-weight: var(--font-weight-medium);
-    line-height: 1.5;
-  }
+  .turn-glow { box-shadow: 0 0 0 2px var(--bulb), 0 0 36px var(--bulb-glow); }
+}
 
-  h3 {
-    font-size: var(--text-lg);
-    font-weight: var(--font-weight-medium);
-    line-height: 1.5;
-  }
-
-  h4 {
-    font-size: var(--text-base);
-    font-weight: var(--font-weight-medium);
-    line-height: 1.5;
-  }
-
-  label {
-    font-size: var(--text-base);
-    font-weight: var(--font-weight-medium);
-    line-height: 1.5;
-  }
-
-  button {
-    font-size: var(--text-base);
-    font-weight: var(--font-weight-medium);
-    line-height: 1.5;
-  }
-
-  input {
-    font-size: var(--text-base);
-    font-weight: var(--font-weight-normal);
-    line-height: 1.5;
-  }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
 }

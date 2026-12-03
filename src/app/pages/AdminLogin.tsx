@@ -1,127 +1,83 @@
 import { useState } from "react";
-import { useNavigate } from "react-router";
-import { motion } from "motion/react";
-import { Lock, ArrowLeft } from "lucide-react";
-import { Button } from "../components/ui/button";
-import { Input } from "../components/ui/input";
-
-const API_BASE_URL = "https://tourarcade-quiz.onrender.com/api";
+import { Link, useNavigate } from "react-router";
+import { ArrowLeft } from "lucide-react";
+import { supabase } from "../../lib/supabase";
 
 export default function AdminLogin() {
-  const [code, setCode] = useState("");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
   const [error, setError] = useState("");
-  const [loading, setLoading] = useState(false);
+  const [busy, setBusy] = useState(false);
   const navigate = useNavigate();
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const signIn = async (e: React.FormEvent) => {
     e.preventDefault();
-
-    if (!code.trim()) return;
-
-    setLoading(true);
+    setBusy(true);
     setError("");
-
-    try {
-      const res = await fetch(`${API_BASE_URL}/auth/admin-login/`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ code }),
-      });
-
-      if (!res.ok) {
-        throw new Error("Invalid admin code");
-      }
-
-      const data = await res.json();
-
-      // Store session token (or simple flag)
-      sessionStorage.setItem("adminAuth", "true");
-      sessionStorage.setItem("adminToken", data.token);
-
-      navigate("/admin");
-    } catch (err) {
-      setError("Invalid admin code");
-      setCode("");
+    const { error } = await supabase.auth.signInWithPassword({ email: email.trim(), password });
+    if (error) {
+      setBusy(false);
+      return setError("That email and password don't match a quiz master account.");
     }
-
-    setLoading(false);
+    const { data: isAdmin } = await supabase.rpc("is_admin");
+    setBusy(false);
+    if (!isAdmin) {
+      await supabase.auth.signOut();
+      return setError("You're signed in, but this account isn't a quiz master yet. Add it to the admins table.");
+    }
+    navigate("/admin");
   };
 
   return (
-    <div className="min-h-screen bg-[#0D0D0D] relative overflow-hidden flex items-center justify-center">
-      {/* Animated background */}
-      <div className="absolute inset-0 overflow-hidden">
-        <div className="absolute top-1/4 left-1/3 w-96 h-96 bg-purple-600/10 rounded-full blur-[120px] animate-pulse" />
-        <div className="absolute bottom-1/4 right-1/3 w-96 h-96 bg-pink-600/10 rounded-full blur-[120px] animate-pulse" style={{ animationDelay: '1s' }} />
-      </div>
-
-      <Button
-        onClick={() => navigate('/')}
-        variant="ghost"
-        className="absolute top-8 left-8 text-purple-400 hover:text-purple-300 hover:bg-purple-500/10"
-      >
-        <ArrowLeft className="w-5 h-5 mr-2" />
-        Back
-      </Button>
-
-      <motion.div
-        initial={{ opacity: 0, scale: 0.9 }}
-        animate={{ opacity: 1, scale: 1 }}
-        transition={{ duration: 0.5 }}
-        className="relative z-10 w-full max-w-md mx-4"
-      >
-        <div className="bg-gradient-to-br from-purple-900/30 to-pink-900/30 backdrop-blur-xl border-2 border-purple-500/50 rounded-2xl p-8 shadow-[0_0_60px_rgba(168,85,247,0.3)]">
-          <div className="flex items-center justify-center mb-8">
-            <div className="w-20 h-20 rounded-full bg-gradient-to-br from-purple-600 to-pink-600 flex items-center justify-center shadow-[0_0_30px_rgba(168,85,247,0.5)]">
-              <Lock className="w-10 h-10 text-white" />
-            </div>
-          </div>
-
-          <h2 className="text-4xl font-black text-center text-white mb-2 tracking-wider">
-            ADMIN ACCESS
-          </h2>
-          <p className="text-center text-purple-300 mb-8 font-mono text-sm">
-            Enter Quiz Master Code
-          </p>
-
-          <form onSubmit={handleSubmit} className="space-y-6">
-            <div>
-              <Input
-                type="password"
-                value={code}
-                onChange={(e) => {
-                  setCode(e.target.value);
-                  setError('');
-                }}
-                placeholder="ENTER CODE"
-                className="w-full h-14 bg-black/40 border-2 border-purple-500/50 text-white text-center text-xl font-mono tracking-widest placeholder:text-purple-500/30 focus:border-purple-400 focus:ring-2 focus:ring-purple-500/50"
-              />
-              {error && (
-                <motion.p
-                  initial={{ opacity: 0, y: -10 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  className="text-red-400 text-sm mt-2 text-center font-mono"
-                >
-                  ⚠ {error}
-                </motion.p>
-              )}
-            </div>
-
-            <Button
-              type="submit"
-              className="w-full h-14 bg-gradient-to-r from-purple-600 to-pink-600 hover:from-purple-700 hover:to-pink-700 text-white text-xl font-black tracking-wider shadow-[0_0_20px_rgba(168,85,247,0.4)] hover:shadow-[0_0_40px_rgba(168,85,247,0.6)] transition-all"
-            >
-              ENTER CONTROL ROOM
-            </Button>
-          </form>
-
-          <div className="mt-8 pt-6 border-t border-purple-500/30">
-            <p className="text-xs text-purple-400/60 text-center font-mono">
-              Default Code: QUIZ-MASTER-2024
-            </p>
-          </div>
+    <main className="mx-auto flex min-h-dvh max-w-md flex-col px-5 py-8">
+      <Link to="/" className="btn btn-text self-start">
+        <ArrowLeft className="h-4 w-4" /> Home
+      </Link>
+      <form onSubmit={signIn} className="my-auto space-y-6 pb-16">
+        <div className="space-y-2">
+          <h1 className="text-5xl font-extrabold">Quiz master</h1>
+          <p className="text-haze">Sign in to run the game.</p>
         </div>
-      </motion.div>
-    </div>
+        <div className="space-y-4">
+          <div className="space-y-2">
+            <label htmlFor="email" className="text-sm text-haze">
+              Email
+            </label>
+            <input
+              id="email"
+              type="email"
+              className="field"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              autoComplete="username"
+              required
+              autoFocus
+            />
+          </div>
+          <div className="space-y-2">
+            <label htmlFor="password" className="text-sm text-haze">
+              Password
+            </label>
+            <input
+              id="password"
+              type="password"
+              className="field"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              autoComplete="current-password"
+              required
+            />
+          </div>
+          {error && (
+            <p className="text-sm text-bad" role="alert">
+              {error}
+            </p>
+          )}
+        </div>
+        <button type="submit" className="btn btn-bulb h-12 w-full" disabled={busy}>
+          {busy ? "Signing in…" : "Sign in"}
+        </button>
+      </form>
+    </main>
   );
 }

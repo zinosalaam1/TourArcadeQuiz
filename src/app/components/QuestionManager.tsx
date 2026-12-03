@@ -1,310 +1,173 @@
-import { useEffect, useState } from "react";
-import { motion } from "motion/react";
-import { Plus, Trash2, Edit2, Check, X } from "lucide-react";
-import { Button } from "../components/ui/button";
-import { Input } from "../components/ui/input";
-import { Textarea } from "../components/ui/textarea";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "../components/ui/select";
-
-const API_BASE_URL = "https://tourarcade-quiz.onrender.com/api";
+import { useCallback, useEffect, useState } from "react";
+import { Pencil, Plus, Trash2 } from "lucide-react";
+import { ROUNDS } from "../contexts/GameContext";
+import { must, supabase } from "../../lib/supabase";
 
 interface Question {
   id: number;
   round: number;
+  position: number;
   question: string;
   answer: string;
 }
 
+type Draft = { id: number | null; round: number; question: string; answer: string };
+
 export default function QuestionManager() {
   const [questions, setQuestions] = useState<Question[]>([]);
-  const [isAdding, setIsAdding] = useState(false);
-  const [editingId, setEditingId] = useState<string | null>(null);
-  const [loading, setLoading] = useState(false);
+  const [draft, setDraft] = useState<Draft | null>(null);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
 
-  const [formData, setFormData] = useState({
-    round: 1,
-    question: "",
-    answer: "",
-  });
-
-  // 🔥 Fetch Questions
-  const fetchQuestions = async () => {
-    try {
-      const res = await fetch(`${API_BASE_URL}/questions/`);
-      if (!res.ok) throw new Error("Failed to fetch questions");
-      const data = await res.json();
-      setQuestions(Array.isArray(data) ? data : data.results || []);
-    } catch (err) {
-      console.error(err);
-    }
-  };
-
-  useEffect(() => {
-    fetchQuestions();
+  const load = useCallback(async () => {
+    const { data, error } = await supabase.from("questions").select("*").order("round").order("position").order("id");
+    if (error) setError(error.message);
+    else setQuestions(data);
   }, []);
 
-  // 🔥 Add Question
-  const handleAdd = async () => {
-    if (!formData.question.trim() || !formData.answer.trim()) return;
+  useEffect(() => {
+    load();
+  }, [load]);
 
-    setLoading(true);
-
+  const save = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!draft || !draft.question.trim() || !draft.answer.trim()) return;
+    setBusy(true);
+    setError("");
     try {
-      const res = await fetch(`${API_BASE_URL}/questions/`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(formData),
-      });
-
-      if (!res.ok) throw new Error("Failed to add question");
-
-      await fetchQuestions();
-      setFormData({ round: 1, question: "", answer: "" });
-      setIsAdding(false);
+      const fields = { round: draft.round, question: draft.question.trim(), answer: draft.answer.trim() };
+      if (draft.id) {
+        await must(supabase.from("questions").update(fields).eq("id", draft.id));
+      } else {
+        const last = Math.max(0, ...questions.filter((q) => q.round === draft.round).map((q) => q.position));
+        await must(supabase.from("questions").insert({ ...fields, position: last + 1 }));
+      }
+      setDraft(null);
+      await load();
     } catch (err) {
-      console.error(err);
+      setError(err instanceof Error ? err.message : String(err));
     }
-
-    setLoading(false);
+    setBusy(false);
   };
 
-  // 🔥 Update Question
-  const handleUpdate = async (id: number) => {
-    if (!formData.question.trim() || !formData.answer.trim()) return;
-
-    setLoading(true);
-
-    try {
-      const res = await fetch(`${API_BASE_URL}/questions/${id}/`, {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(formData),
-      });
-
-      if (!res.ok) throw new Error("Failed to update question");
-
-      await fetchQuestions();
-      setEditingId(null);
-      setFormData({ round: 1, question: "", answer: "" });
-    } catch (err) {
-      console.error(err);
-    }
-
-    setLoading(false);
+  const remove = async (q: Question) => {
+    if (!confirm(`Delete "${q.question}"?`)) return;
+    const { error } = await supabase.from("questions").delete().eq("id", q.id);
+    if (error) setError(error.message);
+    else load();
   };
-
-  // 🔥 Delete Question
-  const deleteQuestion = async (id: number) => {
-    if (!confirm("Are you sure you want to delete this question?")) return;
-
-    try {
-      const res = await fetch(`${API_BASE_URL}/questions/${id}/`, {
-        method: "DELETE",
-      });
-
-      if (!res.ok) throw new Error("Failed to delete question");
-
-      await fetchQuestions();
-    } catch (err) {
-      console.error(err);
-    }
-  };
-
-  const startEdit = (question: Question) => {
-    setEditingId(question.id);
-    setFormData({
-      round: question.round,
-      question: question.question,
-      answer: question.answer,
-    });
-    setIsAdding(false);
-  };
-
-  const cancelEdit = () => {
-    setEditingId(null);
-    setIsAdding(false);
-    setFormData({ round: 1, question: "", answer: "" });
-  };
-
-  const getRoundName = (round: number) => {
-    switch (round) {
-      case 1:
-        return "General Questions";
-      case 2:
-        return "Pass The Mic";
-      case 3:
-        return "Buzzer Round";
-      case 4:
-        return "Rapid Fire";
-      default:
-        return `Round ${round}`;
-    }
-  };
-
-  const questionsByRound = [1, 2, 3, 4].map((round) => ({
-    round,
-    name: getRoundName(round),
-    questions: questions.filter((q) => q.round === round),
-  }));
 
   return (
-    <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <h2 className="text-3xl font-black text-white tracking-wider">QUESTION BANK</h2>
-        <Button
-          onClick={() => setIsAdding(true)}
-          className="bg-gradient-to-r from-green-600 to-emerald-600 hover:from-green-700 hover:to-emerald-700 font-black"
-        >
-          <Plus className="w-5 h-5 mr-2" />
-          ADD QUESTION
-        </Button>
+    <div className="space-y-8">
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <h2 className="text-2xl font-bold">Questions</h2>
+          <p className="text-sm text-haze">Teams only ever see the question. Answers stay on this screen.</p>
+        </div>
+        <button className="btn btn-bulb" onClick={() => setDraft({ id: null, round: 1, question: "", answer: "" })}>
+          <Plus className="h-4 w-4" /> Add question
+        </button>
       </div>
 
-      {/* Demo Note */}
-      <div className="p-4 bg-blue-600/10 border-2 border-blue-500/30 rounded-lg">
-        <p className="text-sm text-blue-300 font-mono">
-          ℹ️ Sample questions are pre-loaded for demo. You can add, edit, or delete any questions.
+      {error && (
+        <p className="rounded-xl bg-bad/15 px-4 py-3 text-bad" role="alert">
+          {error}
         </p>
-      </div>
-
-      {/* Add/Edit Form */}
-      {(isAdding || editingId) && (
-        <motion.div
-          initial={{ opacity: 0, y: -20 }}
-          animate={{ opacity: 1, y: 0 }}
-          className="p-6 bg-gradient-to-br from-purple-900/30 to-pink-900/30 border-2 border-purple-500/50 rounded-xl"
-        >
-          <h3 className="text-xl font-black text-white mb-4">
-            {isAdding ? 'ADD NEW QUESTION' : 'EDIT QUESTION'}
-          </h3>
-          
-          <div className="space-y-4">
-            <div>
-              <label className="text-sm text-purple-300 font-mono mb-2 block">ROUND</label>
-              <Select
-                value={formData.round.toString()}
-                onValueChange={(value) => setFormData({ ...formData, round: parseInt(value) })}
-              >
-                <SelectTrigger className="bg-black/40 border-purple-500/50 text-white">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="1">Round 1 - General Questions</SelectItem>
-                  <SelectItem value="2">Round 2 - Pass The Mic</SelectItem>
-                  <SelectItem value="3">Round 3 - Buzzer Round</SelectItem>
-                  <SelectItem value="4">Round 4 - Rapid Fire</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-
-            <div>
-              <label className="text-sm text-purple-300 font-mono mb-2 block">QUESTION</label>
-              <Textarea
-                value={formData.question}
-                onChange={(e) => setFormData({ ...formData, question: e.target.value })}
-                placeholder="Enter the question..."
-                className="bg-black/40 border-purple-500/50 text-white min-h-[100px]"
-              />
-            </div>
-
-            <div>
-              <label className="text-sm text-purple-300 font-mono mb-2 block">ANSWER</label>
-              <Input
-                value={formData.answer}
-                onChange={(e) => setFormData({ ...formData, answer: e.target.value })}
-                placeholder="Enter the correct answer..."
-                className="bg-black/40 border-purple-500/50 text-white"
-              />
-            </div>
-
-            <div className="flex gap-3">
-              <Button
-                onClick={() => editingId ? handleUpdate(editingId) : handleAdd()}
-                className="flex-1 bg-green-600 hover:bg-green-700"
-              >
-                <Check className="w-5 h-5 mr-2" />
-                {editingId ? 'UPDATE' : 'ADD'}
-              </Button>
-              <Button
-                onClick={cancelEdit}
-                variant="outline"
-                className="flex-1 border-red-500/50 text-red-400 hover:bg-red-500/10"
-              >
-                <X className="w-5 h-5 mr-2" />
-                CANCEL
-              </Button>
-            </div>
-          </div>
-        </motion.div>
       )}
 
-      {/* Questions by Round */}
-      <div className="space-y-6">
-        {questionsByRound.map((roundData) => (
-          <div key={roundData.round}>
-            <div className="flex items-center gap-3 mb-3">
-              <h3 className="text-xl font-black text-purple-400">
-                ROUND {roundData.round}: {roundData.name}
-              </h3>
-              <span className="px-3 py-1 bg-purple-500/20 border border-purple-500/50 rounded-full text-sm text-purple-300 font-mono">
-                {roundData.questions.length} questions
-              </span>
-            </div>
-
-            {roundData.questions.length === 0 ? (
-              <div className="p-8 border-2 border-dashed border-purple-500/30 rounded-xl text-center text-purple-400/60 font-mono">
-                No questions added for this round yet
-              </div>
-            ) : (
-              <div className="space-y-3">
-                {roundData.questions.map((question, index) => (
-                  <motion.div
-                    key={question.id}
-                    initial={{ opacity: 0, x: -20 }}
-                    animate={{ opacity: 1, x: 0 }}
-                    transition={{ delay: index * 0.05 }}
-                    className="p-4 bg-black/40 border border-purple-500/30 rounded-lg hover:border-purple-500/50 transition-colors"
-                  >
-                    <div className="flex items-start gap-4">
-                      <div className="text-2xl font-black text-white/30">#{index + 1}</div>
-                      <div className="flex-1 min-w-0">
-                        <p className="text-white font-medium mb-2">{question.question}</p>
-                        <p className="text-sm text-green-400 font-mono">
-                          ✓ Answer: {question.answer}
-                        </p>
-                      </div>
-                      <div className="flex gap-2">
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          onClick={() => startEdit(question)}
-                          className="text-blue-400 hover:text-blue-300 hover:bg-blue-500/10"
-                        >
-                          <Edit2 className="w-4 h-4" />
-                        </Button>
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          onClick={() => deleteQuestion(question.id)}
-                          className="text-red-400 hover:text-red-300 hover:bg-red-500/10"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </Button>
-                      </div>
-                    </div>
-                  </motion.div>
+      {draft && (
+        <form onSubmit={save} className="panel space-y-4 p-6" aria-label={draft.id ? "Edit question" : "New question"}>
+          <h3 className="text-lg font-bold">{draft.id ? "Edit question" : "New question"}</h3>
+          <div className="grid gap-4 sm:grid-cols-[12rem_1fr]">
+            <label className="space-y-1">
+              <span className="text-sm text-haze">Round</span>
+              <select
+                className="field"
+                value={draft.round}
+                onChange={(e) => setDraft({ ...draft, round: Number(e.target.value) })}
+              >
+                {Object.entries(ROUNDS).map(([n, r]) => (
+                  <option key={n} value={n}>
+                    {n}. {r.name}
+                  </option>
                 ))}
-              </div>
-            )}
+              </select>
+            </label>
+            <label className="space-y-1">
+              <span className="text-sm text-haze">Answer</span>
+              <input
+                className="field"
+                value={draft.answer}
+                onChange={(e) => setDraft({ ...draft, answer: e.target.value })}
+                required
+              />
+            </label>
           </div>
-        ))}
-      </div>
+          <label className="block space-y-1">
+            <span className="text-sm text-haze">Question</span>
+            <textarea
+              className="field min-h-24"
+              value={draft.question}
+              onChange={(e) => setDraft({ ...draft, question: e.target.value })}
+              required
+              autoFocus
+            />
+          </label>
+          <div className="flex gap-2">
+            <button type="submit" className="btn btn-bulb" disabled={busy}>
+              {draft.id ? "Save changes" : "Add question"}
+            </button>
+            <button type="button" className="btn btn-quiet" onClick={() => setDraft(null)}>
+              Cancel
+            </button>
+          </div>
+        </form>
+      )}
+
+      {Object.entries(ROUNDS).map(([n, r]) => {
+        const list = questions.filter((q) => q.round === Number(n));
+        return (
+          <section key={n} aria-labelledby={`round-${n}`}>
+            <h3 id={`round-${n}`} className="mb-3 flex items-baseline gap-3 text-lg font-bold">
+              <span className="score text-bulb">{n}</span> {r.name}
+              <span className="text-sm font-normal text-haze">
+                {list.length} {list.length === 1 ? "question" : "questions"}
+              </span>
+            </h3>
+            {list.length === 0 ? (
+              <p className="rounded-2xl border border-dashed border-line p-6 text-center text-haze">
+                No questions in this round yet.
+              </p>
+            ) : (
+              <ol className="divide-y divide-line overflow-hidden rounded-2xl border border-line">
+                {list.map((q, i) => (
+                  <li key={q.id} className="flex items-start gap-4 bg-panel/50 px-4 py-3">
+                    <span className="score w-6 pt-0.5 text-haze">{i + 1}</span>
+                    <div className="min-w-0 flex-1">
+                      <p>{q.question}</p>
+                      <p className="text-sm text-good">{q.answer}</p>
+                    </div>
+                    <button
+                      className="btn btn-text h-8 p-1"
+                      onClick={() => setDraft({ id: q.id, round: q.round, question: q.question, answer: q.answer })}
+                      aria-label={`Edit question ${i + 1}`}
+                    >
+                      <Pencil className="h-4 w-4" />
+                    </button>
+                    <button
+                      className="btn btn-text h-8 p-1 hover:text-bad"
+                      onClick={() => remove(q)}
+                      aria-label={`Delete question ${i + 1}`}
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </button>
+                  </li>
+                ))}
+              </ol>
+            )}
+          </section>
+        );
+      })}
     </div>
   );
 }

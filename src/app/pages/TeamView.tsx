@@ -1,369 +1,218 @@
-import { useState, useEffect } from "react";
-import { useNavigate, useParams } from "react-router-dom";
-import { motion } from "motion/react";
-import { LogOut, Zap, Send, Clock } from "lucide-react";
-import { Button } from "../components/ui/button";
-import { Textarea } from "../components/ui/textarea";
-import { useGame } from "../contexts/GameContext";
+import { useEffect, useState } from "react";
+import { useNavigate } from "react-router";
+import { AnimatePresence, motion } from "motion/react";
+import { LogOut, Send } from "lucide-react";
+import { ROUNDS, useGame } from "../contexts/GameContext";
 import Scoreboard from "../components/Scoreboard";
+import { LiveDot, Notice, Timer } from "../components/Stage";
+import { supabase, teamPass } from "../../lib/supabase";
 
-const API_BASE_URL = "https://tourarcade-quiz.onrender.com/api";
-
-const WS_BASE_URL =
-  window.location.protocol === "https:"
-    ? "wss://tourarcade-quiz.onrender.com/ws/game/"
-    : "ws://localhost:8000/ws/game/";
+const ORDINAL = ["1st", "2nd", "3rd", "4th", "5th", "6th", "7th", "8th"];
 
 export default function TeamView() {
-  const { teamId } = useParams<{ teamId: string }>();
   const navigate = useNavigate();
-  const { teams, questions, gameSession, refreshSession, submitAnswer } =
-    useGame();
-
+  const { teams, session, loading, error } = useGame();
+  const [pass] = useState(teamPass.get);
   const [answer, setAnswer] = useState("");
-  const [loading, setLoading] = useState(false);
-
-  const team = (teams || []).find(
-  (t) => String(t.id) === String(teamId)
-);
+  const [sentFor, setSentFor] = useState<number | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [actionError, setActionError] = useState("");
 
   useEffect(() => {
-    if (sessionStorage.getItem(`teamAuth_${teamId}`) !== "true") {
-      navigate("/team-join");
-    }
-  }, [navigate, teamId]);
+    if (!pass) navigate("/team-join", { replace: true });
+  }, [pass, navigate]);
 
-  // Auto refresh session (temporary until WebSocket phase)
-  // useEffect(() => {
-  //   const interval = setInterval(() => {
-  //     refreshSession();
-  //   }, 4000);
+  // A new question clears the draft and any old error.
+  const questionId = session?.current_question_id ?? null;
+  useEffect(() => {
+    setAnswer("");
+    setActionError("");
+  }, [questionId]);
 
-  //   return () => clearInterval(interval);
-  // }, [refreshSession]);
+  const team = teams.find((t) => t.id === pass?.id);
 
-  if (!team || !gameSession) {
-    return <div className="p-6 text-white">Loading...</div>;
+  if (!pass) return null;
+  if (error) return <Notice title="Can't load the game">{error}</Notice>;
+  if (loading || !session) return <Notice title="Loading the game…" />;
+  if (!team) {
+    return (
+      <Notice title="Your team isn't in this game">
+        <p>The quiz master may have removed it.</p>
+        <button className="btn btn-bulb mt-4" onClick={leave}>
+          Join with another code
+        </button>
+      </Notice>
+    );
   }
 
-  const currentQuestion = Array.isArray(questions)
-  ? questions.find(
-      (q) => q.id === gameSession?.current_question_index
-    )
-  : undefined;
-
-  const isActiveTeam = gameSession.active_team === team.id;
-
-  const canBuzz =
-  gameSession.buzzerEnabled &&
-  team.status === "waiting";
-
-const canAnswer =
-  isActiveTeam &&
-  gameSession.questionRevealed;
-
-  const handleBuzz = async () => {
-    try {
-      await fetch(`${API_BASE_URL}/session/${gameSession.id}/buzz/`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ team_id: team.id }),
-      });
-
-      await refreshSession();
-    } catch (err) {
-      console.error("Buzz failed");
-    }
-  };
-
-  const handleSubmitAnswer = async () => {
-    if (!answer.trim() || !currentQuestion) return;
-
-    setLoading(true);
-
-    await submitAnswer(team.id, currentQuestion.id, answer);
-
-    setAnswer("");
-    setLoading(false);
-  };
-
-  const handleLogout = () => {
-    sessionStorage.removeItem(`teamAuth_${team.id}`);
+  function leave() {
+    teamPass.clear();
     navigate("/");
+  }
+
+  const round = ROUNDS[session.current_round];
+  const myTurn = session.active_team === team.id;
+  const isBuzzerRound = session.current_round === 3;
+  const buzzPos = session.buzzer_order.indexOf(team.id);
+  const canBuzz = session.game_started && isBuzzerRound && buzzPos === -1 && team.status !== "locked";
+  const canAnswer = myTurn && session.question_text !== null && sentFor !== questionId;
+
+  const call = async (fn: string, args: Record<string, unknown>) => {
+    setBusy(true);
+    setActionError("");
+    const { error } = await supabase.rpc(fn, { p_team_id: team.id, p_code: pass.code, ...args });
+    setBusy(false);
+    if (error) setActionError(error.message);
+    return !error;
   };
 
-useEffect(() => {
-  if (!gameSession?.id) return;
-
-  const ws = new WebSocket(`${WS_BASE_URL}${gameSession.id}/`);
-
-  ws.onopen = () => {
-    console.log("Connected to WebSocket");
+  const buzz = () => {
+    navigator.vibrate?.(60);
+    call("buzz", {});
   };
 
-  ws.onmessage = (event) => {
-    const data = JSON.parse(event.data);
-
-    console.log("WS Message:", data);
-
-    // Backend sends: { type: "game_state", session, teams }
-    if (data.type === "game_state") {
-      refreshSession(); 
-    }
-
-    if (data.type === "timer") {
-      console.log("Timer:", data.seconds);
-    }
-
-    if (data.type === "answer_submitted") {
-      console.log("Answer submitted:", data);
-    }
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!answer.trim()) return;
+    if (await call("submit_answer", { p_answer: answer })) setSentFor(questionId);
   };
-
-  ws.onerror = (error) => {
-    console.error("WebSocket error:", error);
-  };
-
-  ws.onclose = () => {
-    console.log("WebSocket disconnected");
-  };
-
-  return () => {
-    ws.close();
-  };
-}, [gameSession?.id]);
-
-if (!gameSession || !teams) {
-  return <div className="p-6 text-white">Loading game state...</div>;
-}
 
   return (
-    <div className="min-h-screen bg-[#0D0D0D] relative overflow-hidden">
-      {/* Background effects */}
-      <div className="absolute inset-0 overflow-hidden pointer-events-none">
-        <div className="absolute top-0 left-1/4 w-96 h-96 bg-blue-600/10 rounded-full blur-[120px] animate-pulse" />
-        <div className="absolute bottom-0 right-1/4 w-96 h-96 bg-cyan-600/10 rounded-full blur-[120px] animate-pulse" style={{ animationDelay: '1s' }} />
-      </div>
-
-      <div className="relative z-10">
-        {/* Header */}
-        <div className="border-b border-blue-500/30 bg-black/40 backdrop-blur-sm">
-          <div className="max-w-7xl mx-auto px-6 py-4 flex items-center justify-between">
-            <div>
-              <h1 className="text-3xl font-black text-white tracking-wider">{team.name}</h1>
-              <p className="text-sm text-blue-400 font-mono">Team Code: {team.code}</p>
-            </div>
-            <div className="flex items-center gap-6">
-              <div className="text-right">
-                <p className="text-sm text-blue-400 font-mono">YOUR SCORE</p>
-                <p className="text-5xl font-black text-white">{team.score}</p>
-              </div>
-              <Button
-                onClick={handleLogout}
-                variant="outline"
-                className="border-red-500/50 text-red-400 hover:bg-red-500/10"
-              >
-                <LogOut className="w-5 h-5 mr-2" />
-                LOGOUT
-              </Button>
-            </div>
-          </div>
+    <main className="mx-auto max-w-6xl px-4 pb-16 sm:px-6">
+      <header className="flex items-center justify-between gap-4 py-4">
+        <div className="min-w-0">
+          <p className="truncate text-xl font-bold font-display">{team.name}</p>
+          <LiveDot />
         </div>
+        <div className="flex items-center gap-4">
+          <p className="text-right">
+            <span className="block text-xs text-haze">Score</span>
+            <span className="score text-4xl">{team.score}</span>
+          </p>
+          <button className="btn btn-text" onClick={leave} aria-label="Leave game">
+            <LogOut className="h-5 w-5" />
+          </button>
+        </div>
+      </header>
 
-        {/* Main Content */}
-        <div className="max-w-7xl mx-auto px-6 py-6">
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-            {/* Left Column - Game Area */}
-            <div className="lg:col-span-2 space-y-6">
-              {/* Status Card */}
-              <motion.div
-                animate={{
-                  boxShadow: isActiveTeam
-                    ? '0 0 60px rgba(251, 191, 36, 0.5)'
-                    : '0 0 20px rgba(59, 130, 246, 0.2)',
-                }}
-                className={`p-8 rounded-xl border-2 ${
-                  isActiveTeam
-                    ? 'bg-gradient-to-br from-yellow-900/30 to-orange-900/30 border-yellow-500'
-                    : 'bg-gradient-to-br from-blue-900/30 to-cyan-900/30 border-blue-500/50'
-                }`}
-              >
-                <div className="flex items-center justify-between mb-4">
-                  <h2 className="text-2xl font-black text-white">
-                   ROUND {gameSession?.currentRound ?? 0} - {gameSession?.roundType?.toUpperCase() ?? ""}
-                  </h2>
-                  {gameSession.isTimerRunning && (
-                    <div className="flex items-center gap-2 px-4 py-2 bg-red-600/20 border-2 border-red-500 rounded-lg">
-                      <Clock className="w-5 h-5 text-red-400 animate-pulse" />
-                      <span className="text-3xl font-black text-red-400 font-mono">
-                        {gameSession?.timerSeconds ?? 0}s
-                      </span>
-                    </div>
-                  )}
-                </div>
-
-                <div className="text-center py-8">
-                  {isActiveTeam ? (
-                    <motion.div
-                      initial={{ scale: 0.9 }}
-                      animate={{ scale: 1 }}
-                      className="space-y-4"
-                    >
-                      <div className="inline-block px-6 py-3 bg-yellow-600 rounded-full animate-pulse">
-                        <p className="text-2xl font-black text-white">⚡ YOUR TURN TO ANSWER!</p>
-                      </div>
-                      <p className="text-lg text-yellow-300 font-mono">Status: {team.status?.toUpperCase() || "WAITING"}</p>
-                    </motion.div>
-                  ) : (
-                    <div className="space-y-4">
-                      <div className="inline-block px-6 py-3 bg-blue-600/30 rounded-full">
-                        <p className="text-xl font-black text-blue-300">⏳ Waiting for your turn...</p>
-                      </div>
-                      <p className="text-lg text-blue-400 font-mono">Status: {team.status?.toUpperCase() || "WAITING"}</p>
-                    </div>
-                  )}
-                </div>
-              </motion.div>
-
-              {/* Question Display */}
-              <div className="p-8 bg-black/60 border-2 border-purple-500/50 rounded-xl min-h-[300px]">
-                <h3 className="text-xl font-black text-purple-400 mb-4">
-                  QUESTION {(gameSession?.currentQuestionIndex ?? 0) + 1}
-                </h3>
-
-                {!gameSession.gameStarted ? (
-                  <div className="flex items-center justify-center h-48">
-                    <p className="text-2xl font-black text-white/30 text-center">
-                      Waiting for Quiz Master to start the game...
-                    </p>
-                  </div>
-                ) : currentQuestion ? (
-                  <div>
-                    {gameSession.roundType === 'buzzer' && !gameSession.questionRevealed ? (
-                      <div className="flex items-center justify-center h-48">
-                        <div className="text-center">
-                          <p className="text-4xl font-black text-white/30 mb-6">QUESTION HIDDEN</p>
-                          <Button
-                            onClick={handleBuzz}
-                            disabled={!canBuzz || !gameSession.buzzerEnabled}
-                            className="h-32 w-32 rounded-full bg-gradient-to-br from-red-600 to-orange-600 hover:from-red-700 hover:to-orange-700 font-black text-2xl shadow-[0_0_40px_rgba(239,68,68,0.5)]"
-                          >
-                            <Zap className="w-16 h-16" />
-                          </Button>
-                          <p className="text-sm text-white/50 mt-4 font-mono">
-                            {canBuzz ? 'Press to buzz in!' : 'Already buzzed!'}
-                          </p>
-                        </div>
-                      </div>
-                    ) : (
-                      <div className="space-y-6">
-                        <p className="text-2xl text-white font-bold leading-relaxed">
-                          {currentQuestion.question}
-                        </p>
-
-                        {/* Answer Input */}
-                        {canAnswer && (
-                          <motion.div
-                            initial={{ opacity: 0, y: 20 }}
-                            animate={{ opacity: 1, y: 0 }}
-                            className="space-y-3"
-                          >
-                            <Textarea
-                              value={answer}
-                              onChange={(e) => setAnswer(e.target.value)}
-                              placeholder="Type your answer here..."
-                              className="w-full min-h-[120px] bg-black/60 border-2 border-yellow-500/50 text-white text-xl focus:border-yellow-400 focus:ring-2 focus:ring-yellow-500/50"
-                            />
-                            <Button
-                              onClick={handleSubmitAnswer}
-                              disabled={!answer.trim()}
-                              className="w-full h-14 bg-gradient-to-r from-green-600 to-emerald-600 hover:from-green-700 hover:to-emerald-700 font-black text-xl"
-                            >
-                              <Send className="w-6 h-6 mr-2" />
-                              SUBMIT ANSWER
-                            </Button>
-                            <p className="text-xs text-yellow-400/60 text-center font-mono">
-                              * Admin will mark your answer as correct or wrong
-                            </p>
-                          </motion.div>
-                        )}
-
-                        {/* Buzzer for revealed questions */}
-                        {gameSession.roundType === 'buzzer' && gameSession.questionRevealed && !isActiveTeam && (
-                          <div className="text-center">
-                            <Button
-                              onClick={handleBuzz}
-                              disabled={!canBuzz || !gameSession.buzzerEnabled}
-                              className="h-24 w-24 rounded-full bg-gradient-to-br from-red-600 to-orange-600 hover:from-red-700 hover:to-orange-700 font-black text-xl shadow-[0_0_40px_rgba(239,68,68,0.5)]"
-                            >
-                              <Zap className="w-12 h-12" />
-                            </Button>
-                            <p className="text-sm text-white/50 mt-3 font-mono">
-                              {canBuzz ? 'Buzz in to answer!' : 'Already buzzed!'}
-                            </p>
-                          </div>
-                        )}
-                      </div>
-                    )}
-                  </div>
-                ) : (
-                  <div className="flex items-center justify-center h-48">
-                    <p className="text-2xl font-black text-white/30">
-                      No question for this round yet
-                    </p>
-                  </div>
+      <div className="grid gap-6 lg:grid-cols-[1fr_22rem]">
+        <div className="space-y-6">
+          <section
+            className={`panel relative overflow-hidden p-6 sm:p-8 transition-shadow ${myTurn ? "turn-glow" : ""}`}
+            aria-live="polite"
+          >
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <p className="text-sm text-haze">
+                  Round {session.current_round}: {round.name}
+                </p>
+                {session.game_started && session.round_question_count > 0 && (
+                  <p className="text-sm text-haze">
+                    Question {session.current_question_index + 1} of {session.round_question_count}
+                  </p>
                 )}
               </div>
-
-              {/* Game Info */}
-              <div className="p-6 bg-gradient-to-br from-purple-900/30 to-pink-900/30 border-2 border-purple-500/50 rounded-xl">
-                <h3 className="text-xl font-black text-white mb-4">ROUND RULES</h3>
-                <div className="space-y-2 text-sm text-purple-300 font-mono">
-                  {gameSession.roundType === 'general' && (
-                    <>
-                      <p>• Turn-based answering (20 seconds)</p>
-                      <p>• +10 points for correct answer</p>
-                      <p>• No penalty for wrong answer</p>
-                      <p>• Can pass to next team</p>
-                    </>
-                  )}
-                  {gameSession.roundType === 'pass-the-mic' && (
-                    <>
-                      <p>• Must answer, no passing (15 seconds)</p>
-                      <p>• +15 points for correct answer</p>
-                      <p>• -5 points for wrong answer</p>
-                      <p>• Creates pressure!</p>
-                    </>
-                  )}
-                  {gameSession.roundType === 'buzzer' && (
-                    <>
-                      <p>• First to buzz gets to answer (10 seconds)</p>
-                      <p>• +20 points for correct answer</p>
-                      <p>• -10 points for wrong answer</p>
-                      <p>• Next fastest can steal if wrong</p>
-                    </>
-                  )}
-                  {gameSession.roundType === 'rapid-fire' && (
-                    <>
-                      <p>• 60 seconds per team</p>
-                      <p>• 5 quick questions</p>
-                      <p>• +10 points per correct answer</p>
-                      <p>• No passing allowed</p>
-                    </>
-                  )}
-                </div>
-              </div>
+              {session.game_started && <Timer session={session} size={72} />}
             </div>
 
-            {/* Right Column - Scoreboard */}
-            <div className="lg:col-span-1">
-              <div className="sticky top-6">
-                <Scoreboard compact />
-              </div>
-            </div>
-          </div>
+            <AnimatePresence mode="wait">
+              <motion.div
+                key={`${questionId}-${session.question_text === null}`}
+                initial={{ opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 0.25 }}
+                className="mt-6 min-h-[7rem]"
+              >
+                {!session.game_started ? (
+                  <p className="text-3xl font-display font-bold text-haze">Waiting for the quiz master to start.</p>
+                ) : session.question_text ? (
+                  <p className="text-[clamp(1.6rem,4.5vw,2.6rem)] font-display font-bold leading-tight">
+                    {session.question_text}
+                  </p>
+                ) : isBuzzerRound ? (
+                  <p className="text-3xl font-display font-bold text-haze">
+                    The question is hidden. Buzz first to win the turn.
+                  </p>
+                ) : (
+                  <p className="text-3xl font-display font-bold text-haze">No question in this round yet.</p>
+                )}
+              </motion.div>
+            </AnimatePresence>
+
+            {myTurn && session.game_started && (
+              <p className="mt-6 inline-flex rounded-full bg-bulb px-4 py-1.5 font-semibold text-stage-deep">
+                Your turn to answer
+              </p>
+            )}
+            {team.status === "locked" && (
+              <p className="mt-6 inline-flex rounded-full bg-bad/15 px-4 py-1.5 font-semibold text-bad">
+                Locked out of this question
+              </p>
+            )}
+          </section>
+
+          {isBuzzerRound && session.game_started && (
+            <section className="flex flex-col items-center gap-6 py-4" aria-label="Buzzer">
+              <button className="buzzer" onClick={buzz} disabled={!canBuzz || busy}>
+                {buzzPos === -1 ? "BUZZ" : ORDINAL[buzzPos] ?? `#${buzzPos + 1}`}
+              </button>
+              <p className="text-haze" role="status">
+                {buzzPos === 0
+                  ? "You buzzed first!"
+                  : buzzPos > 0
+                    ? `You buzzed ${ORDINAL[buzzPos] ?? `#${buzzPos + 1}`}. You can steal if they miss.`
+                    : team.status === "locked"
+                      ? "You've had your go on this one."
+                      : "Tap the button the moment you know it."}
+              </p>
+            </section>
+          )}
+
+          {canAnswer && (
+            <form onSubmit={submit} className="panel space-y-3 p-5">
+              <label htmlFor="answer" className="font-semibold">
+                Your answer
+              </label>
+              <textarea
+                id="answer"
+                className="field min-h-24 text-xl"
+                value={answer}
+                onChange={(e) => setAnswer(e.target.value)}
+                maxLength={500}
+                autoFocus
+              />
+              <button type="submit" className="btn btn-bulb h-12 w-full" disabled={busy || !answer.trim()}>
+                <Send className="h-4 w-4" /> {busy ? "Sending…" : "Send answer"}
+              </button>
+            </form>
+          )}
+          {myTurn && sentFor === questionId && (
+            <p className="panel p-5 text-haze" role="status">
+              Answer sent. The quiz master will mark it.
+            </p>
+          )}
+          {actionError && (
+            <p className="text-bad" role="alert">
+              {actionError}
+            </p>
+          )}
+
+          <section className="rounded-2xl border border-line p-5">
+            <h2 className="mb-2 font-semibold">How {round.name.toLowerCase()} works</h2>
+            <ul className="list-disc space-y-1 pl-5 text-sm text-haze">
+              {round.rules.map((r) => (
+                <li key={r}>{r}</li>
+              ))}
+            </ul>
+          </section>
         </div>
+
+        <aside aria-label="Scores">
+          <h2 className="mb-3 text-lg font-bold">Scores</h2>
+          <Scoreboard myTeamId={team.id} />
+        </aside>
       </div>
-    </div>
+    </main>
   );
 }

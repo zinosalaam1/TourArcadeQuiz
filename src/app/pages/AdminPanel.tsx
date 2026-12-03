@@ -1,480 +1,382 @@
-import { useEffect, useState } from "react";
-import { useNavigate } from "react-router-dom";
-import { Button } from "../components/ui/button";
-import { useGame } from "../contexts/GameContext";
+import { useCallback, useEffect, useState } from "react";
+import { useNavigate } from "react-router";
+import { Check, ChevronLeft, ChevronRight, Eye, LogOut, Pause, Play, RotateCcw, X } from "lucide-react";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "../components/ui/tabs";
+import { GameSession, ROUNDS, teamName, useGame } from "../contexts/GameContext";
 import Scoreboard from "../components/Scoreboard";
-import { Users, Play, Eye } from "lucide-react";
-import { LogOut} from "lucide-react";
-import { Tabs, TabsList, TabsTrigger, TabsContent } from "../components/ui/tabs";
 import QuestionManager from "../components/QuestionManager";
-import { Check, X, Timer, RotateCcw, SkipForward, ChevronLeft, Plus, Minus } from "lucide-react";
+import TeamManager from "../components/TeamManager";
+import { LiveDot, Notice, Timer } from "../components/Stage";
+import { must, supabase } from "../../lib/supabase";
 
-const API_BASE_URL = "https://tourarcade-quiz.onrender.com/api";
+interface Answer {
+  id: number;
+  team_id: number;
+  answer_text: string;
+  created_at: string;
+}
 
 export default function AdminPanel() {
   const navigate = useNavigate();
-  const {
-    teams,
-    questions,
-    gameSession,
-    refreshSession,
-    refreshTeams,
-  } = useGame();
+  const { teams, session, loading, error } = useGame();
+  const [access, setAccess] = useState<"checking" | "ok">("checking");
+  const [current, setCurrent] = useState<{ question: string; answer: string } | null>(null);
+  const [answers, setAnswers] = useState<Answer[]>([]);
+  const [step, setStep] = useState(5);
+  const [actionError, setActionError] = useState("");
 
-  const [loading, setLoading] = useState(false);
-  const [customPoints, setCustomPoints] = useState(10);
-
+  // Only signed-in quiz masters get in.
   useEffect(() => {
-    if (sessionStorage.getItem("adminAuth") !== "true") {
-      navigate("/admin-login");
-    }
+    (async () => {
+      const { data } = await supabase.auth.getSession();
+      const { data: isAdmin } = data.session ? await supabase.rpc("is_admin") : { data: false };
+      if (isAdmin) setAccess("ok");
+      else navigate("/admin-login", { replace: true });
+    })();
   }, [navigate]);
 
-  if (!gameSession) return <div className="p-6">Loading session...</div>;
+  const questionId = session?.current_question_id ?? null;
 
-  if (!Array.isArray(teams) || !Array.isArray(questions)) {
-  return <div className="p-6 text-white">Loading game data...</div>;
-}
+  // The question and its answer (admins only can read answers).
+  useEffect(() => {
+    if (access !== "ok" || !questionId) return setCurrent(null);
+    supabase
+      .from("questions")
+      .select("question, answer")
+      .eq("id", questionId)
+      .maybeSingle()
+      .then(({ data }) => setCurrent(data));
+  }, [access, questionId, session?.updated_at]);
 
-  const currentQuestion = Array.isArray(questions)
-  ? questions.find(
-      (q) => q.id === gameSession?.current_question_index
-    )
-  : undefined;
+  // Answers sent by teams for the current question, live.
+  const loadAnswers = useCallback(async () => {
+    if (!questionId) return setAnswers([]);
+    const { data } = await supabase
+      .from("answers")
+      .select("id, team_id, answer_text, created_at")
+      .eq("question_id", questionId)
+      .order("created_at", { ascending: false });
+    setAnswers(data ?? []);
+  }, [questionId]);
 
-  // 🔥 Start Game
-  const handleStartGame = async () => {
-    setLoading(true);
-    await fetch(`${API_BASE_URL}/session/${gameSession.id}/start/`, {
-      method: "POST",
-    });
-    await refreshSession();
-    setLoading(false);
-  };
+  useEffect(() => {
+    if (access !== "ok") return;
+    loadAnswers();
+    const channel = supabase
+      .channel("answers")
+      .on("postgres_changes", { event: "*", schema: "public", table: "answers" }, () => loadAnswers())
+      .subscribe();
+    return () => {
+      supabase.removeChannel(channel);
+    };
+  }, [access, loadAnswers]);
 
-  // 🔥 Next Question
-  const handleNextQuestion = async () => {
-    setLoading(true);
-    await fetch(`${API_BASE_URL}/session/${gameSession.id}/next-question/`, {
-      method: "POST",
-    });
-    await refreshSession();
-    setLoading(false);
-  };
+  const run = useCallback(async (action: () => PromiseLike<unknown>) => {
+    setActionError("");
+    try {
+      await action();
+    } catch (e) {
+      setActionError(e instanceof Error ? e.message : String(e));
+    }
+  }, []);
 
-  // 🔥 Set Active Team
-  const handleSelectTeam = async (teamId: string) => {
-    await fetch(`${API_BASE_URL}/session/${gameSession.id}/set-active-team/`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ team_id: teamId }),
-    });
-    await refreshSession();
-  };
+  const update = useCallback(
+    (fields: Partial<GameSession>) => run(() => must(supabase.from("game_session").update(fields).eq("id", 1))),
+    [run],
+  );
+  const rpc = useCallback((fn: string, args?: Record<string, unknown>) => run(() => must(supabase.rpc(fn, args))), [run]);
 
-  // 🔥 Mark Answer Result
-  const handleScore = async (teamId: string, correct: boolean) => {
-    await fetch(`${API_BASE_URL}/teams/${teamId}/score/`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ correct }),
-    });
+  const canPrev = Boolean(session && session.current_question_index > 0);
+  const canNext = Boolean(session && session.current_question_index + 1 < session.round_question_count);
+  const canReveal = Boolean(session && session.current_round === 3 && !session.question_revealed);
+  const canMark = Boolean(session?.active_team);
 
-    await refreshTeams();
-  };
+  // Keyboard shortcuts for running the show without the mouse.
+  useEffect(() => {
+    if (access !== "ok" || !session) return;
+    const onKey = (e: KeyboardEvent) => {
+      const el = e.target as HTMLElement;
+      if (e.metaKey || e.ctrlKey || e.altKey || el.closest("input, textarea, select, [contenteditable], [role=dialog]")) return;
+      const key = e.key.toLowerCase();
+      if (key === "c" && canMark) rpc("mark_answer", { p_correct: true });
+      else if (key === "w" && canMark) rpc("mark_answer", { p_correct: false });
+      else if (key === "n" && canNext) update({ current_question_index: session.current_question_index + 1 });
+      else if (key === "r" && canReveal) update({ question_revealed: true });
+      else if (key === " ") {
+        e.preventDefault();
+        rpc("set_timer", { p_action: session.timer_ends_at ? "stop" : "start" });
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [access, session, canMark, canNext, canReveal, rpc, update]);
 
-  const handleLogout = () => {
-    sessionStorage.removeItem("adminAuth");
+  if (access === "checking") return <Notice title="Checking your access…" />;
+  if (error) return <Notice title="Can't load the game">{error}</Notice>;
+  if (loading || !session) return <Notice title="Loading the game…" />;
+
+  const round = ROUNDS[session.current_round];
+  const hiddenFromTeams = session.game_started && session.question_text === null && Boolean(current);
+
+  const signOut = async () => {
+    await supabase.auth.signOut();
     navigate("/");
   };
 
-
-
-const handleStartTimer = async () => {
-  await fetch(`${API_BASE_URL}/session/${gameSession.id}/start-timer/`, {
-    method: "POST",
-  });
-  await refreshSession();
-};
-
-const stopTimer = async () => {
-  await fetch(`${API_BASE_URL}/session/${gameSession.id}/stop-timer/`, {
-    method: "POST",
-  });
-  await refreshSession();
-};
-
-const resetTimer = async () => {
-  await fetch(`${API_BASE_URL}/session/${gameSession.id}/reset-timer/`, {
-    method: "POST",
-  });
-  await refreshSession();
-};
-
-const handleCorrect = async () => {
-  if (!gameSession?.activeTeamId) return;
-
-  await fetch(`${API_BASE_URL}/teams/${gameSession?.activeTeamId}/score/`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ correct: true }),
-  });
-
-  await refreshTeams();
-};
-
-const handleWrong = async () => {
-  if (!gameSession?.activeTeamId) return;
-
-  await fetch(`${API_BASE_URL}/teams/${gameSession?.activeTeamId}/score/`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ correct: false }),
-  });
-
-  await refreshTeams();
-};
-
-const previousQuestion = async () => {
-  await fetch(`${API_BASE_URL}/session/${gameSession.id}/previous-question/`, {
-    method: "POST",
-  });
-
-  await refreshSession();
-};
-
-const updateTeamScore = async (teamId, points) => {
-  await fetch(`${API_BASE_URL}/teams/${teamId}/update-score/`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ points }),
-  });
-
-  await refreshTeams();
-};
-
-const resetGame = async () => {
-  await fetch(`${API_BASE_URL}/session/${gameSession.id}/reset/`, {
-    method: "POST",
-  });
-
-  await refreshSession();
-  await refreshTeams();
-};
-
-const setRound = async (round) => {
-  await fetch(`${API_BASE_URL}/session/${gameSession.id}/set-round/`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ round }),
-  });
-
-  await refreshSession();
-};
-
-const revealQuestion = async () => {
-  await fetch(`${API_BASE_URL}/session/${gameSession.id}/reveal/`, {
-    method: "POST",
-  });
-
-  await refreshSession();
-};
-
-const roundQuestions = gameSession?.roundQuestions || [];
+  const resetGame = () => {
+    if (confirm("Reset the game? All scores go back to 0 and sent answers are deleted.")) rpc("reset_game");
+  };
 
   return (
-    <div className="min-h-screen bg-[#0D0D0D] relative overflow-hidden">
-      {/* Background effects */}
-      <div className="absolute inset-0 overflow-hidden pointer-events-none">
-        <div className="absolute top-0 left-1/4 w-96 h-96 bg-purple-600/10 rounded-full blur-[120px] animate-pulse" />
-        <div className="absolute bottom-0 right-1/4 w-96 h-96 bg-pink-600/10 rounded-full blur-[120px] animate-pulse" style={{ animationDelay: '1s' }} />
-      </div>
-
-      <div className="relative z-10">
-        {/* Header */}
-        <div className="border-b border-purple-500/30 bg-black/40 backdrop-blur-sm">
-          <div className="max-w-[1800px] mx-auto px-6 py-4 flex items-center justify-between">
-            <div>
-              <h1 className="text-3xl font-black text-white tracking-wider">
-                🎮 QUIZ MASTER CONTROL
-              </h1>
-              <p className="text-sm text-purple-400 font-mono">Admin Panel</p>
-            </div>
-            <div className="flex items-center gap-4">
-              {!gameSession?.gameStarted && (
-                <Button
-                  onClick={handleStartGame}
-                  className="bg-gradient-to-r from-green-600 to-emerald-600 hover:from-green-700 hover:to-emerald-700 font-black"
-                >
-                  <Play className="w-5 h-5 mr-2" />
-                  START QUIZ
-                </Button>
-              )}
-              <Button
-                onClick={handleLogout}
-                variant="outline"
-                className="border-red-500/50 text-red-400 hover:bg-red-500/10"
-              >
-                <LogOut className="w-5 h-5 mr-2" />
-                LOGOUT
-              </Button>
-            </div>
-          </div>
+    <main className="mx-auto max-w-[1400px] px-4 pb-16 sm:px-6">
+      <header className="flex flex-wrap items-center justify-between gap-4 py-5">
+        <div>
+          <h1 className="text-3xl font-extrabold">Control room</h1>
+          <LiveDot />
         </div>
+        <div className="flex items-center gap-2">
+          {!session.game_started ? (
+            <button className="btn btn-bulb" onClick={() => update({ game_started: true })}>
+              <Play className="h-4 w-4" /> Start quiz
+            </button>
+          ) : (
+            <button className="btn btn-quiet" onClick={resetGame}>
+              <RotateCcw className="h-4 w-4" /> Reset game
+            </button>
+          )}
+          <button className="btn btn-text" onClick={signOut}>
+            <LogOut className="h-4 w-4" /> Sign out
+          </button>
+        </div>
+      </header>
 
-        {/* Main Content */}
-        <div className="max-w-[1800px] mx-auto px-6 py-6">
-          <Tabs defaultValue="game" className="space-y-6">
-            <TabsList className="bg-purple-900/30 border border-purple-500/30">
-              <TabsTrigger value="game" className="data-[state=active]:bg-purple-600">
-                GAME CONTROL
-              </TabsTrigger>
-              <TabsTrigger value="questions" className="data-[state=active]:bg-purple-600">
-                QUESTION MANAGER
-              </TabsTrigger>
-            </TabsList>
+      {actionError && (
+        <p className="mb-4 flex items-center justify-between rounded-xl bg-bad/15 px-4 py-3 text-bad" role="alert">
+          {actionError}
+          <button className="btn-text" onClick={() => setActionError("")} aria-label="Dismiss">
+            <X className="h-4 w-4" />
+          </button>
+        </p>
+      )}
 
-            <TabsContent value="game" className="space-y-6">
-              <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-                {/* Left Column - Game Control */}
-                <div className="lg:col-span-2 space-y-6">
-                  {/* Round Selection */}
-                  <div className="p-6 bg-gradient-to-br from-purple-900/30 to-pink-900/30 border-2 border-purple-500/50 rounded-xl">
-                    <h3 className="text-xl font-black text-white mb-4">ROUND CONTROL</h3>
-                    <div className="grid grid-cols-4 gap-3">
-                      {[1, 2, 3, 4].map((round) => (
-                        <Button
-                          key={round}
-                          onClick={() => setRound(round)}
-                          variant={gameSession?.currentRound === round ? 'default' : 'outline'}
-                          className={`font-black ${
-                            gameSession?.currentRound === round
-                              ? 'bg-gradient-to-r from-purple-600 to-pink-600'
-                              : 'border-purple-500/50 text-purple-300'
-                          }`}
-                        >
-                          ROUND {round}
-                        </Button>
-                      ))}
-                    </div>
-                    <p className="text-sm text-purple-400 mt-3 font-mono text-center">
-                       Current: Round {gameSession?.currentRound ?? 0} - {gameSession?.roundType?.toUpperCase() || ""}
+      <Tabs defaultValue="game" className="gap-6">
+        <TabsList className="h-11 bg-panel p-1">
+          <TabsTrigger value="game" className="px-4 data-[state=active]:bg-bulb data-[state=active]:text-stage-deep">
+            Run the game
+          </TabsTrigger>
+          <TabsTrigger value="questions" className="px-4 data-[state=active]:bg-bulb data-[state=active]:text-stage-deep">
+            Questions
+          </TabsTrigger>
+          <TabsTrigger value="teams" className="px-4 data-[state=active]:bg-bulb data-[state=active]:text-stage-deep">
+            Teams
+          </TabsTrigger>
+        </TabsList>
+
+        <TabsContent value="game">
+          <div className="grid gap-6 xl:grid-cols-[1fr_24rem]">
+            <div className="space-y-6">
+              {/* Rounds */}
+              <nav aria-label="Rounds" className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                {Object.entries(ROUNDS).map(([n, r]) => {
+                  const active = session.current_round === Number(n);
+                  return (
+                    <button
+                      key={n}
+                      onClick={() => !active && update({ current_round: Number(n), current_question_index: 0 })}
+                      aria-current={active ? "step" : undefined}
+                      className={`rounded-2xl border p-4 text-left transition-colors ${
+                        active ? "border-bulb bg-panel-raised" : "border-line hover:bg-panel"
+                      }`}
+                    >
+                      <span className={`score text-2xl ${active ? "text-bulb" : "text-haze"}`}>{n}</span>
+                      <span className="block font-semibold">{r.name}</span>
+                      <span className="block text-xs text-haze">
+                        +{r.correct}
+                        {r.wrong ? ` / ${r.wrong}` : ""}
+                      </span>
+                    </button>
+                  );
+                })}
+              </nav>
+
+              {/* Stage */}
+              <section className={`panel p-6 sm:p-8 ${canMark ? "turn-glow" : ""}`} aria-label="Current question">
+                <div className="flex flex-wrap items-start justify-between gap-4">
+                  <div>
+                    <p className="text-sm text-haze">
+                      {session.round_question_count
+                        ? `Question ${session.current_question_index + 1} of ${session.round_question_count}`
+                        : "No questions in this round"}
                     </p>
+                    {!session.game_started && <p className="text-sm text-bulb">Teams can't see questions until you start the quiz.</p>}
+                    {hiddenFromTeams && <p className="text-sm text-bulb">Hidden from teams until you reveal it.</p>}
                   </div>
-
-                  {/* Question Display */}
-                  <div className="p-8 bg-black/60 border-2 border-blue-500/50 rounded-xl min-h-[300px] flex flex-col">
-                    <div className="flex items-center justify-between mb-4">
-                      <h3 className="text-2xl font-black text-blue-400">
-                        QUESTION {(gameSession?.currentQuestionIndex ?? 0) + 1} /
-                        {roundQuestions.length}
-                      </h3>
-                      {gameSession?.roundType === 'buzzer' && !gameSession?.questionRevealed && (
-                        <Button
-                          onClick={revealQuestion}
-                          className="bg-yellow-600 hover:bg-yellow-700 font-black"
-                        >
-                          <Eye className="w-5 h-5 mr-2" />
-                          REVEAL (R)
-                        </Button>
-                      )}
+                  <div className="flex items-center gap-3">
+                    <Timer session={session} size={84} />
+                    <div className="flex flex-col gap-1">
+                      <button
+                        className="btn btn-quiet h-9 px-3 text-sm"
+                        onClick={() => rpc("set_timer", { p_action: session.timer_ends_at ? "stop" : "start" })}
+                      >
+                        {session.timer_ends_at ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
+                        {session.timer_ends_at ? "Pause" : "Start"}
+                      </button>
+                      <button className="btn btn-text h-8 text-sm" onClick={() => rpc("set_timer", { p_action: "reset" })}>
+                        <RotateCcw className="h-3.5 w-3.5" /> Reset
+                      </button>
                     </div>
-
-                    {currentQuestion ? (
-                      <div className="flex-1 flex flex-col">
-                        {gameSession?.roundType === 'buzzer' && !gameSession?.questionRevealed ? (
-                          <div className="flex-1 flex items-center justify-center">
-                            <p className="text-4xl font-black text-white/30">QUESTION HIDDEN</p>
-                          </div>
-                        ) : (
-                          <>
-                            <div className="flex-1">
-                              <p className="text-3xl text-white font-bold leading-relaxed">
-                                {currentQuestion.question}
-                              </p>
-                            </div>
-                            <div className="mt-6 p-4 bg-green-600/20 border-2 border-green-500/50 rounded-lg">
-                              <p className="text-sm text-green-400 font-mono mb-1">CORRECT ANSWER:</p>
-                              <p className="text-xl text-white font-black">{currentQuestion.answer}</p>
-                            </div>
-                          </>
-                        )}
-                      </div>
-                    ) : (
-                      <div className="flex-1 flex items-center justify-center">
-                        <p className="text-2xl font-black text-white/30">
-                          NO QUESTIONS FOR THIS ROUND
-                        </p>
-                      </div>
-                    )}
                   </div>
+                </div>
 
-                  {/* Team Selection */}
-                  <div className="p-6 bg-gradient-to-br from-blue-900/30 to-cyan-900/30 border-2 border-blue-500/50 rounded-xl">
-                    <h3 className="text-xl font-black text-white mb-4 flex items-center gap-2">
-                      <Users className="w-6 h-6" />
-                      SELECT ACTIVE TEAM
-                    </h3>
-                    <div className="grid grid-cols-2 gap-3">
-                      {(teams ?? []).map((team) => (
-                        <Button
-                          key={team.id}
-                          onClick={() => handleSelectTeam(team.id)}
-                          variant={gameSession?.activeTeamId === team.id ? 'default' : 'outline'}
-                          className={`font-black h-16 ${
-                            gameSession?.activeTeamId === team.id
-                              ? 'bg-gradient-to-r from-yellow-600 to-orange-600 animate-pulse'
-                              : 'border-blue-500/50 text-blue-300'
-                          }`}
-                        >
-                          <div className="flex flex-col items-center">
-                            <span>{team.name.replace('Tour Arcade ', '')}</span>
-                            <span className="text-xs opacity-60">Score: {team.score}</span>
-                          </div>
-                        </Button>
+                {current ? (
+                  <>
+                    <p className="mt-6 text-[clamp(1.5rem,3vw,2.4rem)] font-display font-bold leading-tight">
+                      {current.question}
+                    </p>
+                    <p className="mt-4 inline-flex items-baseline gap-2 rounded-xl border border-good/40 bg-good/10 px-4 py-2">
+                      <span className="text-sm text-good">Answer</span>
+                      <span className="text-lg font-semibold">{current.answer}</span>
+                    </p>
+                  </>
+                ) : (
+                  <p className="mt-6 text-2xl font-display font-bold text-haze">
+                    Add questions to round {session.current_round} under Questions.
+                  </p>
+                )}
+
+                <div className="mt-8 flex flex-wrap items-center gap-2">
+                  <button
+                    className="btn btn-quiet"
+                    disabled={!canPrev}
+                    onClick={() => update({ current_question_index: session.current_question_index - 1 })}
+                  >
+                    <ChevronLeft className="h-4 w-4" /> Previous
+                  </button>
+                  <button
+                    className="btn btn-quiet"
+                    disabled={!canNext}
+                    onClick={() => update({ current_question_index: session.current_question_index + 1 })}
+                  >
+                    Next <ChevronRight className="h-4 w-4" />
+                  </button>
+                  {canReveal && (
+                    <button className="btn btn-bulb" onClick={() => update({ question_revealed: true })}>
+                      <Eye className="h-4 w-4" /> Reveal to teams
+                    </button>
+                  )}
+                </div>
+              </section>
+
+              {/* Turn and marking */}
+              <section className="panel space-y-5 p-6" aria-label="Who is answering">
+                <div className="flex flex-wrap items-baseline justify-between gap-2">
+                  <h2 className="text-xl font-bold">
+                    {canMark ? `${teamName(teams, session.active_team)} is answering` : "Who's answering?"}
+                  </h2>
+                  {session.current_round === 3 && session.buzzer_order.length > 0 && (
+                    <p className="text-sm text-haze">
+                      Buzz order: {session.buzzer_order.map((id) => teamName(teams, id)).join(", ")}
+                    </p>
+                  )}
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  {teams.map((t) => {
+                    const active = session.active_team === t.id;
+                    return (
+                      <button
+                        key={t.id}
+                        onClick={() => update({ active_team: active ? null : t.id })}
+                        aria-pressed={active}
+                        disabled={t.status === "locked"}
+                        className={`btn ${active ? "btn-bulb" : "btn-quiet"}`}
+                      >
+                        {t.name}
+                      </button>
+                    );
+                  })}
+                  {teams.length === 0 && <p className="text-haze">Add teams under Teams first.</p>}
+                </div>
+                <div className="grid grid-cols-2 gap-3">
+                  <button
+                    className="btn btn-good h-16 text-lg"
+                    disabled={!canMark}
+                    onClick={() => rpc("mark_answer", { p_correct: true })}
+                  >
+                    <Check className="h-5 w-5" /> Correct, +{round.correct}
+                  </button>
+                  <button
+                    className="btn btn-bad h-16 text-lg"
+                    disabled={!canMark}
+                    onClick={() => rpc("mark_answer", { p_correct: false })}
+                  >
+                    <X className="h-5 w-5" /> Wrong{round.wrong ? `, ${round.wrong}` : ""}
+                  </button>
+                </div>
+
+                <div>
+                  <h3 className="mb-2 text-sm font-semibold text-haze">Answers sent for this question</h3>
+                  {answers.length === 0 ? (
+                    <p className="text-sm text-haze">Nothing yet. Answers from teams' phones show up here.</p>
+                  ) : (
+                    <ul className="space-y-2">
+                      {answers.map((a) => (
+                        <li key={a.id} className="flex items-baseline gap-3 rounded-xl bg-stage-deep px-4 py-2">
+                          <span className="shrink-0 text-sm text-haze">{teamName(teams, a.team_id)}</span>
+                          <span className="font-semibold break-words">{a.answer_text}</span>
+                        </li>
                       ))}
-                    </div>
-                  </div>
-
-                  {/* Control Buttons */}
-                  <div className="p-6 bg-gradient-to-br from-purple-900/30 to-pink-900/30 border-2 border-purple-500/50 rounded-xl">
-                    <h3 className="text-xl font-black text-white mb-4">GAME ACTIONS</h3>
-                    
-                    {/* Timer Controls */}
-                    <div className="mb-6 p-4 bg-black/40 rounded-lg">
-                      <div className="flex items-center justify-between mb-3">
-                        <span className="text-purple-300 font-mono">TIMER</span>
-                        <span className="text-4xl font-black text-white font-mono">
-                          {gameSession?.timerSeconds ?? 0}s
-                        </span>
-                      </div>
-                      <div className="flex gap-2">
-                        <Button
-                          onClick={handleStartTimer}
-                          disabled={gameSession.isTimerRunning}
-                          className="flex-1 bg-green-600 hover:bg-green-700 font-black"
-                        >
-                          <Timer className="w-5 h-5 mr-2" />
-                          START
-                        </Button>
-                        <Button
-                          onClick={stopTimer}
-                          disabled={!gameSession.isTimerRunning}
-                          className="flex-1 bg-yellow-600 hover:bg-yellow-700 font-black"
-                        >
-                          STOP
-                        </Button>
-                        <Button
-                          onClick={resetTimer}
-                          className="flex-1 bg-gray-600 hover:bg-gray-700 font-black"
-                        >
-                          <RotateCcw className="w-5 h-5" />
-                        </Button>
-                      </div>
-                    </div>
-
-                    {/* Answer Controls */}
-                    <div className="grid grid-cols-2 gap-3 mb-4">
-                      <Button
-                        onClick={handleCorrect}
-                        disabled={!gameSession.activeTeamId}
-                        className="h-16 bg-green-600 hover:bg-green-700 font-black text-xl"
-                      >
-                        <Check className="w-6 h-6 mr-2" />
-                        CORRECT (C)
-                      </Button>
-                      <Button
-                        onClick={handleWrong}
-                        disabled={!gameSession.activeTeamId}
-                        className="h-16 bg-red-600 hover:bg-red-700 font-black text-xl"
-                      >
-                        <X className="w-6 h-6 mr-2" />
-                        WRONG (W)
-                      </Button>
-                    </div>
-
-                    {/* Navigation */}
-                    <div className="grid grid-cols-3 gap-3">
-                      <Button
-                        onClick={previousQuestion}
-                        disabled={gameSession.currentQuestionIndex === 0}
-                        variant="outline"
-                        className="border-purple-500/50 text-purple-300"
-                      >
-                        <ChevronLeft className="w-5 h-5" />
-                        PREV
-                      </Button>
-                      <Button
-                        onClick={handleNextQuestion}
-                        className="bg-blue-600 hover:bg-blue-700 font-black"
-                      >
-                        <SkipForward className="w-5 h-5 mr-2" />
-                        NEXT (N)
-                      </Button>
-                      <Button
-                        onClick={resetGame}
-                        variant="outline"
-                        className="border-red-500/50 text-red-400"
-                      >
-                        <RotateCcw className="w-5 h-5" />
-                        RESET
-                      </Button>
-                    </div>
-                  </div>
-
-                  {/* Manual Score Adjustment */}
-                  <div className="p-6 bg-gradient-to-br from-orange-900/30 to-red-900/30 border-2 border-orange-500/50 rounded-xl">
-                    <h3 className="text-xl font-black text-white mb-4">MANUAL SCORE ADJUSTMENT</h3>
-                    {(teams ?? []).map((team) => (
-                      <div key={team.id} className="flex items-center gap-3 mb-3">
-                        <span className="text-white font-mono flex-1">{team.name}</span>
-                        <span className="text-2xl font-black text-white w-16 text-center">{team.score}</span>
-                        <Button
-                          size="sm"
-                          onClick={() => updateTeamScore(team.id, -customPoints)}
-                          variant="outline"
-                          className="border-red-500/50 text-red-400"
-                        >
-                          <Minus className="w-4 h-4" />
-                        </Button>
-                        <Button
-                          size="sm"
-                          onClick={() => updateTeamScore(team.id, customPoints)}
-                          className="bg-green-600 hover:bg-green-700"
-                        >
-                          <Plus className="w-4 h-4" />
-                        </Button>
-                      </div>
-                    ))}
-                  </div>
+                    </ul>
+                  )}
                 </div>
+              </section>
+            </div>
 
-                {/* Right Column - Scoreboard */}
-                <div className="lg:col-span-1">
-                  <div className="sticky top-6">
-                    <Scoreboard />
-                  </div>
-                </div>
+            <aside className="space-y-4" aria-label="Scores">
+              <div className="flex items-center justify-between">
+                <h2 className="text-xl font-bold">Scores</h2>
+                <label className="flex items-center gap-2 text-sm text-haze">
+                  Adjust by
+                  <input
+                    type="number"
+                    min={1}
+                    max={100}
+                    value={step}
+                    onChange={(e) => setStep(Math.max(1, Math.min(100, Number(e.target.value) || 1)))}
+                    className="field w-16 px-2 py-1 text-center"
+                  />
+                </label>
               </div>
-            </TabsContent>
+              <Scoreboard onAdjust={(id, delta) => rpc("adjust_score", { p_team_id: id, p_delta: delta })} step={step} />
+              <div className="rounded-2xl border border-line p-4 text-sm text-haze">
+                <p className="mb-2 font-semibold text-chalk">Keyboard shortcuts</p>
+                <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
+                  {[
+                    ["C", "Mark correct"],
+                    ["W", "Mark wrong"],
+                    ["N", "Next question"],
+                    ["R", "Reveal (buzzer round)"],
+                    ["Space", "Start or pause the timer"],
+                  ].map(([k, v]) => (
+                    <div key={k} className="contents">
+                      <dt>
+                        <kbd className="rounded-md border border-line bg-stage-deep px-1.5 py-0.5 text-xs text-chalk">{k}</kbd>
+                      </dt>
+                      <dd>{v}</dd>
+                    </div>
+                  ))}
+                </dl>
+              </div>
+            </aside>
+          </div>
+        </TabsContent>
 
-            <TabsContent value="questions">
-              <QuestionManager />
-            </TabsContent>
-          </Tabs>
-        </div>
-      </div>
-
-      {/* Keyboard Shortcuts Help */}
-      <div className="fixed bottom-4 right-4 p-4 bg-black/80 border border-purple-500/50 rounded-lg backdrop-blur-sm">
-        <p className="text-xs text-purple-400 font-mono mb-2">KEYBOARD SHORTCUTS:</p>
-        <div className="space-y-1 text-xs text-purple-300 font-mono">
-          <div>C = Correct</div>
-          <div>W = Wrong</div>
-          <div>N = Next</div>
-          <div>R = Reveal (Buzzer)</div>
-        </div>
-      </div>
-    </div>
+        <TabsContent value="questions">
+          <QuestionManager />
+        </TabsContent>
+        <TabsContent value="teams">
+          <TeamManager />
+        </TabsContent>
+      </Tabs>
+    </main>
   );
 }
