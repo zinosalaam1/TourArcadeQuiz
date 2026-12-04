@@ -2,6 +2,7 @@ import { Link } from "react-router";
 import { motion } from "motion/react";
 import { ROUNDS } from "../contexts/GameContext";
 import { teamPass } from "../../lib/supabase";
+import { Logo } from "../components/Stage";
 
 export default function Landing() {
   const pass = teamPass.get();
@@ -14,18 +15,19 @@ export default function Landing() {
         transition={{ duration: 0.5, ease: "easeOut" }}
         className="space-y-6"
       >
+        <Logo className="h-16 sm:h-20" />
         <div className="marquee w-[154px]" aria-hidden />
         <h1 className="font-display text-[clamp(3.25rem,11vw,7.5rem)] font-extrabold leading-[0.9] tracking-tight">
-          Tour Arcade
-          <br />
           Quiz
+          <br />
+          Showdown
         </h1>
         <p className="max-w-xl text-lg text-haze">
-          A live quiz for your tour group. The quiz master runs the show from a laptop and teams play from their phones.
+          A live quiz for your tour group. Grab your team code and play along from your phone.
         </p>
       </motion.header>
 
-      <section className="mt-10 grid gap-4 sm:grid-cols-[1.4fr_1fr]" aria-label="Get started">
+      <section className="mt-10 max-w-xl" aria-label="Get started">
         <Link
           to={pass ? "/team" : "/team-join"}
           className="group panel flex flex-col justify-between gap-8 border-bulb/60 p-6 transition-shadow hover:shadow-[0_0_40px_var(--bulb-glow)]"
@@ -37,13 +39,6 @@ export default function Landing() {
             </p>
           </div>
           <span className="btn btn-bulb self-start">{pass ? "Rejoin game" : "Join game"}</span>
-        </Link>
-        <Link to="/admin" className="panel flex flex-col justify-between gap-8 p-6 transition-colors hover:bg-panel-raised">
-          <div className="space-y-1">
-            <h2 className="text-2xl font-bold">Host the quiz</h2>
-            <p className="text-haze">Run rounds, mark answers and keep score.</p>
-          </div>
-          <span className="btn btn-quiet self-start">Sign in as quiz master</span>
         </Link>
       </section>
 

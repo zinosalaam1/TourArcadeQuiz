@@ -6,7 +6,7 @@ import { GameSession, ROUNDS, teamName, useGame } from "../contexts/GameContext"
 import Scoreboard from "../components/Scoreboard";
 import QuestionManager from "../components/QuestionManager";
 import TeamManager from "../components/TeamManager";
-import { LiveDot, Notice, Timer } from "../components/Stage";
+import { LiveDot, Logo, Notice, Timer } from "../components/Stage";
 import { must, supabase } from "../../lib/supabase";
 
 interface Answer {
@@ -31,7 +31,7 @@ export default function AdminPanel() {
       const { data } = await supabase.auth.getSession();
       const { data: isAdmin } = data.session ? await supabase.rpc("is_admin") : { data: false };
       if (isAdmin) setAccess("ok");
-      else navigate("/admin-login", { replace: true });
+      else navigate("/", { replace: true }); // don't reveal where the sign-in page is
     })();
   }, [navigate]);
 
@@ -130,9 +130,12 @@ export default function AdminPanel() {
   return (
     <main className="mx-auto max-w-[1400px] px-4 pb-16 sm:px-6">
       <header className="flex flex-wrap items-center justify-between gap-4 py-5">
-        <div>
-          <h1 className="text-3xl font-extrabold">Control room</h1>
-          <LiveDot />
+        <div className="flex items-center gap-4">
+          <Logo className="h-11" />
+          <div>
+            <h1 className="text-3xl font-extrabold">Control room</h1>
+            <LiveDot />
+          </div>
         </div>
         <div className="flex items-center gap-2">
           {!session.game_started ? (

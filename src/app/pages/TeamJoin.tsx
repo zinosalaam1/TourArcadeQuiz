@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Link, useNavigate } from "react-router";
 import { ArrowLeft } from "lucide-react";
 import { supabase, teamPass } from "../../lib/supabase";
+import { Logo } from "../components/Stage";
 
 export default function TeamJoin() {
   const [code, setCode] = useState("");
@@ -31,6 +32,7 @@ export default function TeamJoin() {
       </Link>
       <form onSubmit={join} className="my-auto space-y-6 pb-16">
         <div className="space-y-2">
+          <Logo className="mb-4 h-12" />
           <div className="marquee w-[88px]" aria-hidden />
           <h1 className="text-5xl font-extrabold">Join your team</h1>
           <p className="text-haze">Type the code your quiz master gave you.</p>

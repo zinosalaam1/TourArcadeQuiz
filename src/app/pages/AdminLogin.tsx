@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Link, useNavigate } from "react-router";
 import { ArrowLeft } from "lucide-react";
 import { supabase } from "../../lib/supabase";
+import { Logo } from "../components/Stage";
 
 export default function AdminLogin() {
   const [email, setEmail] = useState("");
@@ -35,6 +36,7 @@ export default function AdminLogin() {
       </Link>
       <form onSubmit={signIn} className="my-auto space-y-6 pb-16">
         <div className="space-y-2">
+          <Logo className="mb-4 h-12" />
           <h1 className="text-5xl font-extrabold">Quiz master</h1>
           <p className="text-haze">Sign in to run the game.</p>
         </div>

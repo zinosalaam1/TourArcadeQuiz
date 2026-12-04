@@ -56,6 +56,11 @@ export function LiveDot() {
   );
 }
 
+/** The Tour Arcade logo (white outline, for the dark stage). */
+export function Logo({ className = "h-10" }: { className?: string }) {
+  return <img src="/tour-arcade-logo.png" alt="Tour Arcade" width={482} height={179} className={`w-auto ${className}`} />;
+}
+
 /** Full-screen message for loading and failure states. */
 export function Notice({ title, children }: { title: string; children?: React.ReactNode }) {
   return (

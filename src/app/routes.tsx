@@ -6,7 +6,8 @@ import TeamView from "./pages/TeamView";
 
 export const router = createBrowserRouter([
   { path: "/", Component: Landing },
-  { path: "/admin-login", Component: AdminLogin },
+  // The sign-in page is not linked anywhere; the quiz master bookmarks it.
+  { path: "/quizmaster", Component: AdminLogin },
   { path: "/team-join", Component: TeamJoin },
   // Loaded on demand so team phones don't download the control room.
   { path: "/admin", lazy: () => import("./pages/AdminPanel").then((m) => ({ Component: m.default })) },

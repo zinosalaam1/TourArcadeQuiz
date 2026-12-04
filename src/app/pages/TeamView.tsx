@@ -4,7 +4,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { LogOut, Send } from "lucide-react";
 import { ROUNDS, useGame } from "../contexts/GameContext";
 import Scoreboard from "../components/Scoreboard";
-import { LiveDot, Notice, Timer } from "../components/Stage";
+import { LiveDot, Logo, Notice, Timer } from "../components/Stage";
 import { supabase, teamPass } from "../../lib/supabase";
 
 const ORDINAL = ["1st", "2nd", "3rd", "4th", "5th", "6th", "7th", "8th"];
@@ -80,9 +80,12 @@ export default function TeamView() {
   return (
     <main className="mx-auto max-w-6xl px-4 pb-16 sm:px-6">
       <header className="flex items-center justify-between gap-4 py-4">
-        <div className="min-w-0">
-          <p className="truncate text-xl font-bold font-display">{team.name}</p>
-          <LiveDot />
+        <div className="flex min-w-0 items-center gap-3">
+          <Logo className="h-8 shrink-0" />
+          <div className="min-w-0">
+            <p className="truncate text-xl font-bold font-display">{team.name}</p>
+            <LiveDot />
+          </div>
         </div>
         <div className="flex items-center gap-4">
           <p className="text-right">
