@@ -1,57 +1,55 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from "react";
 import { supabase } from "../../lib/supabase";
 
-export type TeamStatus = "waiting" | "answering" | "locked" | "buzzed";
+export type TeamStatus = "waiting" | "buzzed" | "answering" | "failed" | "safe" | "out";
 
 export interface Team {
   id: number;
   name: string;
   score: number;
+  round_score: number;
   status: TeamStatus;
+  joined_at: string | null;
+  in_game: boolean;
+  eliminated_in: number | null;
 }
+
+export type Phase = "lobby" | "question" | "reveal" | "round_over" | "no_questions" | "finished";
 
 /** Mirrors the single row of the game_session table. */
 export interface GameSession {
-  game_started: boolean;
-  current_round: number;
-  current_question_index: number;
-  round_question_count: number;
+  phase: Phase;
+  round: number;
+  question_number: number;
+  questions_per_round: number;
+  sudden_death: number[];
   current_question_id: number | null;
-  question_text: string | null; // null until teams may see it
-  question_revealed: boolean;
+  question_text: string | null;
   active_team: number | null;
   buzzer_order: number[];
-  timer_ends_at: string | null;
-  timer_remaining: number;
+  failed_teams: number[];
+  buzz_deadline: string | null;
+  answer_deadline: string | null;
+  next_at: string | null;
+  revealed_answer: string | null;
+  last_team: number | null;
+  last_answer: string | null;
+  last_correct: boolean | null;
+  eliminated_team: number | null;
+  winner: number | null;
   updated_at: string;
 }
 
-export const ROUNDS: Record<number, { name: string; correct: number; wrong: number; rules: string[] }> = {
-  1: {
-    name: "General questions",
-    correct: 10,
-    wrong: 0,
-    rules: ["Teams take turns, 20 seconds each", "10 points for a correct answer", "No penalty for a wrong answer"],
-  },
-  2: {
-    name: "Pass the mic",
-    correct: 15,
-    wrong: -5,
-    rules: ["You must answer, no passing, 15 seconds", "15 points for a correct answer", "5 points off for a wrong answer"],
-  },
-  3: {
-    name: "Buzzer round",
-    correct: 20,
-    wrong: -10,
-    rules: ["First team to buzz answers, 10 seconds", "20 points for a correct answer", "10 points off for a wrong answer", "If they miss, the next team to buzz can steal"],
-  },
-  4: {
-    name: "Rapid fire",
-    correct: 10,
-    wrong: 0,
-    rules: ["60 seconds on the clock", "10 points for every correct answer", "No passing"],
-  },
-};
+/** Keep in step with quiz_seconds() and the points in supabase/schema.sql. */
+export const SECONDS = { buzz: 15, answer: 20, reveal: 5 };
+export const MIN_TEAMS = 4;
+export const RULES = [
+  "Every question: tap the buzzer the moment you know it",
+  "Fastest team answers. Right is +10, wrong or out of time is -5",
+  "A miss passes the question to the next fastest team",
+  "Lowest score each round is eliminated. Ties go to sudden death",
+  "Last team standing wins",
+];
 
 interface GameContextType {
   teams: Team[];
@@ -72,7 +70,10 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
   const [live, setLive] = useState(false);
 
   const loadTeams = useCallback(async () => {
-    const { data, error } = await supabase.from("teams").select("id, name, score, status").order("id");
+    const { data, error } = await supabase
+      .from("teams")
+      .select("id, name, score, round_score, status, joined_at, in_game, eliminated_in")
+      .order("id");
     if (error) return setError(error.message);
     setTeams(data as Team[]);
   }, []);
@@ -81,6 +82,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     const { data, error } = await supabase.from("game_session").select("*").eq("id", 1).maybeSingle();
     if (error) return setError(error.message);
     if (!data) return setError("The game table is empty. Run supabase/schema.sql in your Supabase project.");
+    if (!("phase" in data)) return setError("The database is from the old version. Run supabase/schema.sql again.");
     setError(null);
     setSession(data as GameSession);
   }, []);
@@ -95,7 +97,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     const channel = supabase
       .channel("game")
       .on("postgres_changes", { event: "*", schema: "public", table: "game_session" }, (payload) => {
-        if (payload.new && "current_round" in payload.new) setSession(payload.new as GameSession);
+        if (payload.new && "phase" in payload.new) setSession(payload.new as GameSession);
       })
       // Teams change rarely and the list is small, so refetching keeps the order and avoids drift.
       .on("postgres_changes", { event: "*", schema: "public", table: "teams" }, () => loadTeams())
@@ -108,6 +110,17 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     };
   }, [reload, loadTeams]);
 
+  // The server only moves on when asked: every open screen asks once a deadline passes.
+  // tick() checks the server clock, so early or repeated calls do nothing.
+  const deadline = session ? currentDeadline(session)?.at : null;
+  useEffect(() => {
+    if (!deadline) return;
+    const id = setInterval(() => {
+      if (Date.now() > Date.parse(deadline) + 300) supabase.rpc("tick");
+    }, 1000);
+    return () => clearInterval(id);
+  }, [deadline]);
+
   return (
     <GameContext.Provider value={{ teams, session, loading, error, live, reload }}>{children}</GameContext.Provider>
   );
@@ -119,22 +132,32 @@ export function useGame() {
   return context;
 }
 
-/** Seconds left on the clock, ticking locally from the server's end time. */
+/** The clock that matters right now: buzzing, answering or the pause after a reveal. */
+export function currentDeadline(s: GameSession): { at: string; total: number } | null {
+  if (s.phase === "reveal" && s.next_at) return { at: s.next_at, total: SECONDS.reveal };
+  if (s.phase !== "question") return null;
+  if (s.active_team && s.answer_deadline) return { at: s.answer_deadline, total: SECONDS.answer };
+  if (s.buzz_deadline) return { at: s.buzz_deadline, total: SECONDS.buzz };
+  return null;
+}
+
+/** Seconds left on the current deadline, ticking locally. */
 export function useCountdown(session: GameSession | null) {
-  const endsAt = session?.timer_ends_at ?? null;
+  const d = session ? currentDeadline(session) : null;
+  const at = d?.at ?? null;
   const [now, setNow] = useState(() => Date.now());
 
   useEffect(() => {
-    if (!endsAt) return;
+    if (!at) return;
     setNow(Date.now());
     const id = setInterval(() => setNow(Date.now()), 250);
     return () => clearInterval(id);
-  }, [endsAt]);
+  }, [at]);
 
-  if (!session) return 0;
-  if (!endsAt) return session.timer_remaining;
-  // shortcut: uses this device's clock against the server end time; a phone clock off by seconds shows a skewed timer. Upgrade: sync offset from a server time RPC.
-  return Math.max(0, Math.ceil((Date.parse(endsAt) - now) / 1000));
+  if (!d) return { left: 0, total: 1, running: false };
+  // shortcut: uses this device's clock against the server deadline; a phone clock off by seconds shows a skewed timer. Upgrade: sync offset from a server time RPC.
+  const left = Math.max(0, Math.ceil((Date.parse(d.at) - now) / 1000));
+  return { left, total: Math.max(d.total, left), running: true };
 }
 
 export function teamName(teams: Team[], id: number | null) {

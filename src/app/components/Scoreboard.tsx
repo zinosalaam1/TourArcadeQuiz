@@ -1,12 +1,14 @@
 import { motion } from "motion/react";
-import { Minus, Plus } from "lucide-react";
+import { Crown, Minus, Plus } from "lucide-react";
 import { Team, useGame } from "../contexts/GameContext";
 
 const STATUS_TEXT: Record<Team["status"], string> = {
-  waiting: "Waiting",
-  answering: "Answering",
+  waiting: "Ready",
   buzzed: "Buzzed in",
-  locked: "Locked out",
+  answering: "Answering",
+  failed: "Missed this one",
+  safe: "Safe",
+  out: "Out",
 };
 
 interface ScoreboardProps {
@@ -19,7 +21,17 @@ interface ScoreboardProps {
 
 export default function Scoreboard({ myTeamId, onAdjust, step = 5 }: ScoreboardProps) {
   const { teams, session } = useGame();
-  const ranked = [...teams].sort((a, b) => b.score - a.score || a.id - b.id);
+  const lobby = !session || session.phase === "lobby";
+  const alive = (t: Team) => (lobby ? true : t.in_game && t.status !== "out");
+  // Still playing first, by this round's score; then the eliminated, latest out first.
+  const ranked = [...teams].sort(
+    (a, b) =>
+      Number(alive(b)) - Number(alive(a)) ||
+      (alive(a) ? b.round_score - a.round_score : (b.eliminated_in ?? 0) - (a.eliminated_in ?? 0)) ||
+      b.score - a.score ||
+      a.id - b.id,
+  );
+  const sudden = new Set(session?.sudden_death ?? []);
 
   if (ranked.length === 0) {
     return <p className="text-haze text-sm">No teams yet. The quiz master adds them under Teams.</p>;
@@ -30,28 +42,51 @@ export default function Scoreboard({ myTeamId, onAdjust, step = 5 }: ScoreboardP
       {ranked.map((team, i) => {
         const turn = session?.active_team === team.id;
         const mine = team.id === myTeamId;
+        const out = !alive(team);
+        const winner = session?.winner === team.id;
+        const status = lobby
+          ? team.joined_at
+            ? "Joined"
+            : "Not joined yet"
+          : !team.in_game
+            ? "Not playing"
+            : team.status === "out"
+              ? `Out in round ${team.eliminated_in}`
+              : sudden.has(team.id)
+                ? `Sudden death · ${STATUS_TEXT[team.status]}`
+                : STATUS_TEXT[team.status];
         return (
           <motion.li
             layout
             key={team.id}
             transition={{ type: "spring", stiffness: 500, damping: 40 }}
             className={`flex items-center gap-3 rounded-2xl border px-4 py-3 ${
-              turn ? "turn-glow border-bulb bg-panel-raised" : "border-line bg-panel/70"
-            }`}
+              turn || winner ? "turn-glow border-bulb bg-panel-raised" : "border-line bg-panel/70"
+            } ${out ? "opacity-45" : ""}`}
           >
-            <span className="score w-6 text-haze text-lg" aria-label={`Rank ${i + 1}`}>
-              {i + 1}
+            <span className="score w-6 text-haze text-lg" aria-label={out ? "Eliminated" : `Rank ${i + 1}`}>
+              {winner ? <Crown className="h-5 w-5 text-bulb" aria-hidden /> : out ? "×" : i + 1}
             </span>
             <div className="min-w-0 flex-1">
-              <p className="truncate font-semibold">
+              <p className={`truncate font-semibold ${out ? "line-through decoration-1" : ""}`}>
                 {team.name}
                 {mine && <span className="ml-2 rounded-full bg-chalk/10 px-2 py-0.5 text-xs text-haze">You</span>}
               </p>
-              <p className={`text-xs ${team.status === "locked" ? "text-bad" : turn ? "text-bulb" : "text-haze"}`}>
-                {STATUS_TEXT[team.status]}
+              <p
+                className={`text-xs ${
+                  team.status === "failed" || sudden.has(team.id)
+                    ? "text-bad"
+                    : turn
+                      ? "text-bulb"
+                      : lobby && team.joined_at
+                        ? "text-good"
+                        : "text-haze"
+                }`}
+              >
+                {status}
               </p>
             </div>
-            {onAdjust && (
+            {onAdjust && !out && !lobby && (
               <div className="flex gap-1">
                 <button
                   className="btn btn-quiet h-8 w-8 p-0"
@@ -69,7 +104,14 @@ export default function Scoreboard({ myTeamId, onAdjust, step = 5 }: ScoreboardP
                 </button>
               </div>
             )}
-            <span className={`score w-14 text-right text-3xl ${turn ? "text-bulb" : ""}`}>{team.score}</span>
+            {!lobby && (
+              <span className="w-16 text-right">
+                <span className={`score block text-3xl ${turn ? "text-bulb" : ""}`} aria-label="Score this round">
+                  {team.round_score}
+                </span>
+                <span className="block text-[11px] text-haze">{team.score} total</span>
+              </span>
+            )}
           </motion.li>
         );
       })}

@@ -1,26 +1,26 @@
 import { useCallback, useEffect, useState } from "react";
 import { useNavigate } from "react-router";
-import { Check, ChevronLeft, ChevronRight, Eye, LogOut, Pause, Play, RotateCcw, X } from "lucide-react";
+import { Check, LogOut, Play, RotateCcw, SkipForward, X } from "lucide-react";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "../components/ui/tabs";
-import { GameSession, ROUNDS, teamName, useGame } from "../contexts/GameContext";
+import { MIN_TEAMS, teamName, useGame } from "../contexts/GameContext";
 import Scoreboard from "../components/Scoreboard";
 import QuestionManager from "../components/QuestionManager";
 import TeamManager from "../components/TeamManager";
-import { LiveDot, Logo, Notice, Timer } from "../components/Stage";
+import { LastResult, LiveDot, Logo, Notice, PhaseHeadline, Timer } from "../components/Stage";
 import { must, supabase } from "../../lib/supabase";
 
 interface Answer {
   id: number;
   team_id: number;
   answer_text: string;
-  created_at: string;
+  correct: boolean;
 }
 
 export default function AdminPanel() {
   const navigate = useNavigate();
   const { teams, session, loading, error } = useGame();
   const [access, setAccess] = useState<"checking" | "ok">("checking");
-  const [current, setCurrent] = useState<{ question: string; answer: string } | null>(null);
+  const [answerKey, setAnswerKey] = useState<string | null>(null);
   const [answers, setAnswers] = useState<Answer[]>([]);
   const [step, setStep] = useState(5);
   const [actionError, setActionError] = useState("");
@@ -37,23 +37,23 @@ export default function AdminPanel() {
 
   const questionId = session?.current_question_id ?? null;
 
-  // The question and its answer (admins only can read answers).
+  // The accepted answers for the live question (admins only can read them).
   useEffect(() => {
-    if (access !== "ok" || !questionId) return setCurrent(null);
+    if (access !== "ok" || !questionId) return setAnswerKey(null);
     supabase
       .from("questions")
-      .select("question, answer")
+      .select("answer")
       .eq("id", questionId)
       .maybeSingle()
-      .then(({ data }) => setCurrent(data));
-  }, [access, questionId, session?.updated_at]);
+      .then(({ data }) => setAnswerKey(data?.answer ?? null));
+  }, [access, questionId]);
 
-  // Answers sent by teams for the current question, live.
+  // What teams typed for the live question, with the automatic verdict.
   const loadAnswers = useCallback(async () => {
     if (!questionId) return setAnswers([]);
     const { data } = await supabase
       .from("answers")
-      .select("id, team_id, answer_text, created_at")
+      .select("id, team_id, answer_text, correct")
       .eq("question_id", questionId)
       .order("created_at", { ascending: false });
     setAnswers(data ?? []);
@@ -71,52 +71,22 @@ export default function AdminPanel() {
     };
   }, [access, loadAnswers]);
 
-  const run = useCallback(async (action: () => PromiseLike<unknown>) => {
+  const rpc = useCallback(async (fn: string, args?: Record<string, unknown>) => {
     setActionError("");
     try {
-      await action();
+      await must(supabase.rpc(fn, args));
     } catch (e) {
       setActionError(e instanceof Error ? e.message : String(e));
     }
   }, []);
 
-  const update = useCallback(
-    (fields: Partial<GameSession>) => run(() => must(supabase.from("game_session").update(fields).eq("id", 1))),
-    [run],
-  );
-  const rpc = useCallback((fn: string, args?: Record<string, unknown>) => run(() => must(supabase.rpc(fn, args))), [run]);
-
-  const canPrev = Boolean(session && session.current_question_index > 0);
-  const canNext = Boolean(session && session.current_question_index + 1 < session.round_question_count);
-  const canReveal = Boolean(session && session.current_round === 3 && !session.question_revealed);
-  const canMark = Boolean(session?.active_team);
-
-  // Keyboard shortcuts for running the show without the mouse.
-  useEffect(() => {
-    if (access !== "ok" || !session) return;
-    const onKey = (e: KeyboardEvent) => {
-      const el = e.target as HTMLElement;
-      if (e.metaKey || e.ctrlKey || e.altKey || el.closest("input, textarea, select, [contenteditable], [role=dialog]")) return;
-      const key = e.key.toLowerCase();
-      if (key === "c" && canMark) rpc("mark_answer", { p_correct: true });
-      else if (key === "w" && canMark) rpc("mark_answer", { p_correct: false });
-      else if (key === "n" && canNext) update({ current_question_index: session.current_question_index + 1 });
-      else if (key === "r" && canReveal) update({ question_revealed: true });
-      else if (key === " ") {
-        e.preventDefault();
-        rpc("set_timer", { p_action: session.timer_ends_at ? "stop" : "start" });
-      }
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [access, session, canMark, canNext, canReveal, rpc, update]);
-
   if (access === "checking") return <Notice title="Checking your access…" />;
   if (error) return <Notice title="Can't load the game">{error}</Notice>;
   if (loading || !session) return <Notice title="Loading the game…" />;
 
-  const round = ROUNDS[session.current_round];
-  const hiddenFromTeams = session.game_started && session.question_text === null && Boolean(current);
+  const joined = teams.filter((t) => t.joined_at).length;
+  const alive = teams.filter((t) => t.in_game && t.status !== "out").length;
+  const planned = Math.max(joined, MIN_TEAMS);
 
   const signOut = async () => {
     await supabase.auth.signOut();
@@ -124,7 +94,9 @@ export default function AdminPanel() {
   };
 
   const resetGame = () => {
-    if (confirm("Reset the game? All scores go back to 0 and sent answers are deleted.")) rpc("reset_game");
+    if (confirm("Reset the game? Scores go back to 0, eliminated teams come back and sent answers are deleted.")) {
+      rpc("reset_game");
+    }
   };
 
   return (
@@ -138,11 +110,7 @@ export default function AdminPanel() {
           </div>
         </div>
         <div className="flex items-center gap-2">
-          {!session.game_started ? (
-            <button className="btn btn-bulb" onClick={() => update({ game_started: true })}>
-              <Play className="h-4 w-4" /> Start quiz
-            </button>
-          ) : (
+          {session.phase !== "lobby" && (
             <button className="btn btn-quiet" onClick={resetGame}>
               <RotateCcw className="h-4 w-4" /> Reset game
             </button>
@@ -178,197 +146,180 @@ export default function AdminPanel() {
         <TabsContent value="game">
           <div className="grid gap-6 xl:grid-cols-[1fr_24rem]">
             <div className="space-y-6">
-              {/* Rounds */}
-              <nav aria-label="Rounds" className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-                {Object.entries(ROUNDS).map(([n, r]) => {
-                  const active = session.current_round === Number(n);
-                  return (
-                    <button
-                      key={n}
-                      onClick={() => !active && update({ current_round: Number(n), current_question_index: 0 })}
-                      aria-current={active ? "step" : undefined}
-                      className={`rounded-2xl border p-4 text-left transition-colors ${
-                        active ? "border-bulb bg-panel-raised" : "border-line hover:bg-panel"
-                      }`}
-                    >
-                      <span className={`score text-2xl ${active ? "text-bulb" : "text-haze"}`}>{n}</span>
-                      <span className="block font-semibold">{r.name}</span>
-                      <span className="block text-xs text-haze">
-                        +{r.correct}
-                        {r.wrong ? ` / ${r.wrong}` : ""}
-                      </span>
-                    </button>
-                  );
-                })}
-              </nav>
-
-              {/* Stage */}
-              <section className={`panel p-6 sm:p-8 ${canMark ? "turn-glow" : ""}`} aria-label="Current question">
-                <div className="flex flex-wrap items-start justify-between gap-4">
+              {session.phase === "lobby" ? (
+                <section className="panel space-y-6 p-6 sm:p-8" aria-label="Lobby">
                   <div>
-                    <p className="text-sm text-haze">
-                      {session.round_question_count
-                        ? `Question ${session.current_question_index + 1} of ${session.round_question_count}`
-                        : "No questions in this round"}
+                    <p className="text-sm text-haze">Lobby</p>
+                    <p className="mt-2 text-[clamp(1.6rem,3vw,2.4rem)] font-display font-bold leading-tight">
+                      <span className={joined >= MIN_TEAMS ? "text-good" : "text-bulb"}>{joined}</span> of at least{" "}
+                      {MIN_TEAMS} teams joined
                     </p>
-                    {!session.game_started && <p className="text-sm text-bulb">Teams can't see questions until you start the quiz.</p>}
-                    {hiddenFromTeams && <p className="text-sm text-bulb">Hidden from teams until you reveal it.</p>}
+                    <p className="mt-2 text-haze">
+                      Teams join from their phones with their code. One team goes out each round, so {planned} teams
+                      play {planned - 1} rounds. Teams that haven't joined when you start sit this game out.
+                    </p>
                   </div>
-                  <div className="flex items-center gap-3">
-                    <Timer session={session} size={84} />
-                    <div className="flex flex-col gap-1">
-                      <button
-                        className="btn btn-quiet h-9 px-3 text-sm"
-                        onClick={() => rpc("set_timer", { p_action: session.timer_ends_at ? "stop" : "start" })}
-                      >
-                        {session.timer_ends_at ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
-                        {session.timer_ends_at ? "Pause" : "Start"}
-                      </button>
-                      <button className="btn btn-text h-8 text-sm" onClick={() => rpc("set_timer", { p_action: "reset" })}>
-                        <RotateCcw className="h-3.5 w-3.5" /> Reset
-                      </button>
+                  <label className="flex flex-wrap items-center gap-3">
+                    <span>Questions per round</span>
+                    <input
+                      type="number"
+                      min={1}
+                      max={50}
+                      defaultValue={session.questions_per_round}
+                      onBlur={(e) => {
+                        const n = Math.max(1, Math.min(50, Number(e.target.value) || 1));
+                        if (n !== session.questions_per_round) rpc("set_questions_per_round", { p_count: n });
+                      }}
+                      className="field w-20 px-2 py-1 text-center"
+                    />
+                    <span className="text-sm text-haze">
+                      About {session.questions_per_round * (planned - 1)} questions in all, plus any sudden death.
+                    </span>
+                  </label>
+                  <button
+                    className="btn btn-bulb h-14 px-8 text-lg"
+                    disabled={joined < MIN_TEAMS}
+                    onClick={() => rpc("start_game")}
+                  >
+                    <Play className="h-5 w-5" /> Start the quiz
+                  </button>
+                </section>
+              ) : (
+                <section
+                  className={`panel p-6 sm:p-8 ${session.active_team ? "turn-glow" : ""}`}
+                  aria-label="Stage"
+                  aria-live="polite"
+                >
+                  <div className="flex flex-wrap items-start justify-between gap-4">
+                    <div className="text-sm text-haze">
+                      <p>
+                        Round {session.round} · {alive} {alive === 1 ? "team" : "teams"} left
+                      </p>
+                      {session.sudden_death.length > 0 ? (
+                        <p className="font-semibold text-bad">
+                          Sudden death: {session.sudden_death.map((id) => teamName(teams, id)).join(", ")}
+                        </p>
+                      ) : (
+                        session.question_number > 0 && (session.phase === "question" || session.phase === "reveal") && (
+                          <p>
+                            Question {session.question_number} of {session.questions_per_round}
+                          </p>
+                        )
+                      )}
                     </div>
+                    {(session.phase === "question" || session.phase === "reveal") && (
+                      <Timer session={session} size={84} />
+                    )}
                   </div>
-                </div>
 
-                {current ? (
-                  <>
-                    <p className="mt-6 text-[clamp(1.5rem,3vw,2.4rem)] font-display font-bold leading-tight">
-                      {current.question}
-                    </p>
+                  <div className="mt-6">
+                    <PhaseHeadline session={session} teams={teams} />
+                  </div>
+
+                  {session.phase === "question" && answerKey && (
                     <p className="mt-4 inline-flex items-baseline gap-2 rounded-xl border border-good/40 bg-good/10 px-4 py-2">
-                      <span className="text-sm text-good">Answer</span>
-                      <span className="text-lg font-semibold">{current.answer}</span>
-                    </p>
-                  </>
-                ) : (
-                  <p className="mt-6 text-2xl font-display font-bold text-haze">
-                    Add questions to round {session.current_round} under Questions.
-                  </p>
-                )}
-
-                <div className="mt-8 flex flex-wrap items-center gap-2">
-                  <button
-                    className="btn btn-quiet"
-                    disabled={!canPrev}
-                    onClick={() => update({ current_question_index: session.current_question_index - 1 })}
-                  >
-                    <ChevronLeft className="h-4 w-4" /> Previous
-                  </button>
-                  <button
-                    className="btn btn-quiet"
-                    disabled={!canNext}
-                    onClick={() => update({ current_question_index: session.current_question_index + 1 })}
-                  >
-                    Next <ChevronRight className="h-4 w-4" />
-                  </button>
-                  {canReveal && (
-                    <button className="btn btn-bulb" onClick={() => update({ question_revealed: true })}>
-                      <Eye className="h-4 w-4" /> Reveal to teams
-                    </button>
-                  )}
-                </div>
-              </section>
-
-              {/* Turn and marking */}
-              <section className="panel space-y-5 p-6" aria-label="Who is answering">
-                <div className="flex flex-wrap items-baseline justify-between gap-2">
-                  <h2 className="text-xl font-bold">
-                    {canMark ? `${teamName(teams, session.active_team)} is answering` : "Who's answering?"}
-                  </h2>
-                  {session.current_round === 3 && session.buzzer_order.length > 0 && (
-                    <p className="text-sm text-haze">
-                      Buzz order: {session.buzzer_order.map((id) => teamName(teams, id)).join(", ")}
+                      <span className="text-sm text-good">Accepts</span>
+                      <span className="text-lg font-semibold">{answerKey.split("|").join(" / ")}</span>
                     </p>
                   )}
-                </div>
-                <div className="flex flex-wrap gap-2">
-                  {teams.map((t) => {
-                    const active = session.active_team === t.id;
-                    return (
-                      <button
-                        key={t.id}
-                        onClick={() => update({ active_team: active ? null : t.id })}
-                        aria-pressed={active}
-                        disabled={t.status === "locked"}
-                        className={`btn ${active ? "btn-bulb" : "btn-quiet"}`}
-                      >
-                        {t.name}
+
+                  <div>
+                    <LastResult session={session} teams={teams} />
+                  </div>
+
+                  {session.phase === "question" && (
+                    <div className="mt-6 space-y-1 text-sm">
+                      <p>
+                        <span className="text-haze">Answering: </span>
+                        <span className="font-semibold text-bulb">
+                          {session.active_team ? teamName(teams, session.active_team) : "Waiting for a buzz"}
+                        </span>
+                      </p>
+                      {session.buzzer_order.length > 0 && (
+                        <p className="text-haze">
+                          Buzz order:{" "}
+                          {session.buzzer_order
+                            .map((id) => `${teamName(teams, id)}${session.failed_teams.includes(id) ? " (missed)" : ""}`)
+                            .join(", ")}
+                        </p>
+                      )}
+                    </div>
+                  )}
+
+                  <div className="mt-8 flex flex-wrap gap-2">
+                    {session.phase === "question" && (
+                      <button className="btn btn-quiet" onClick={() => rpc("skip_question")}>
+                        <SkipForward className="h-4 w-4" /> Skip question (no points)
                       </button>
-                    );
-                  })}
-                  {teams.length === 0 && <p className="text-haze">Add teams under Teams first.</p>}
-                </div>
-                <div className="grid grid-cols-2 gap-3">
-                  <button
-                    className="btn btn-good h-16 text-lg"
-                    disabled={!canMark}
-                    onClick={() => rpc("mark_answer", { p_correct: true })}
-                  >
-                    <Check className="h-5 w-5" /> Correct, +{round.correct}
-                  </button>
-                  <button
-                    className="btn btn-bad h-16 text-lg"
-                    disabled={!canMark}
-                    onClick={() => rpc("mark_answer", { p_correct: false })}
-                  >
-                    <X className="h-5 w-5" /> Wrong{round.wrong ? `, ${round.wrong}` : ""}
-                  </button>
-                </div>
+                    )}
+                    {session.phase === "round_over" && (
+                      <button className="btn btn-bulb h-14 px-8 text-lg" onClick={() => rpc("start_next_round")}>
+                        <Play className="h-5 w-5" /> Start round {session.round + 1}
+                      </button>
+                    )}
+                    {session.phase === "no_questions" && (
+                      <>
+                        <p className="w-full text-haze">Add more questions under Questions, then carry on.</p>
+                        <button className="btn btn-bulb" onClick={() => rpc("continue_game")}>
+                          <Play className="h-4 w-4" /> Continue
+                        </button>
+                      </>
+                    )}
+                    {session.phase === "finished" && (
+                      <button className="btn btn-bulb" onClick={resetGame}>
+                        <RotateCcw className="h-4 w-4" /> New game with the same teams
+                      </button>
+                    )}
+                  </div>
+                </section>
+              )}
 
-                <div>
-                  <h3 className="mb-2 text-sm font-semibold text-haze">Answers sent for this question</h3>
+              {session.phase !== "lobby" && (
+                <section className="panel p-6" aria-label="Answers for this question">
+                  <h2 className="mb-3 text-lg font-bold">Answers for this question</h2>
                   {answers.length === 0 ? (
-                    <p className="text-sm text-haze">Nothing yet. Answers from teams' phones show up here.</p>
+                    <p className="text-sm text-haze">Nothing yet. Answers are marked automatically as they come in.</p>
                   ) : (
                     <ul className="space-y-2">
                       {answers.map((a) => (
-                        <li key={a.id} className="flex items-baseline gap-3 rounded-xl bg-stage-deep px-4 py-2">
+                        <li key={a.id} className="flex items-center gap-3 rounded-xl bg-stage-deep px-4 py-2">
+                          {a.correct ? (
+                            <Check className="h-4 w-4 shrink-0 text-good" aria-label="Correct" />
+                          ) : (
+                            <X className="h-4 w-4 shrink-0 text-bad" aria-label="Wrong" />
+                          )}
                           <span className="shrink-0 text-sm text-haze">{teamName(teams, a.team_id)}</span>
-                          <span className="font-semibold break-words">{a.answer_text}</span>
+                          <span className="min-w-0 flex-1 break-words font-semibold">{a.answer_text}</span>
                         </li>
                       ))}
                     </ul>
                   )}
-                </div>
-              </section>
+                  <p className="mt-3 text-xs text-haze">
+                    Marked a right answer wrong? Fix it with the + and − buttons next to the team. It counts for this
+                    round.
+                  </p>
+                </section>
+              )}
             </div>
 
             <aside className="space-y-4" aria-label="Scores">
               <div className="flex items-center justify-between">
-                <h2 className="text-xl font-bold">Scores</h2>
-                <label className="flex items-center gap-2 text-sm text-haze">
-                  Adjust by
-                  <input
-                    type="number"
-                    min={1}
-                    max={100}
-                    value={step}
-                    onChange={(e) => setStep(Math.max(1, Math.min(100, Number(e.target.value) || 1)))}
-                    className="field w-16 px-2 py-1 text-center"
-                  />
-                </label>
+                <h2 className="text-xl font-bold">{session.phase === "lobby" ? "Teams" : "This round"}</h2>
+                {session.phase !== "lobby" && (
+                  <label className="flex items-center gap-2 text-sm text-haze">
+                    Adjust by
+                    <input
+                      type="number"
+                      min={1}
+                      max={100}
+                      value={step}
+                      onChange={(e) => setStep(Math.max(1, Math.min(100, Number(e.target.value) || 1)))}
+                      className="field w-16 px-2 py-1 text-center"
+                    />
+                  </label>
+                )}
               </div>
               <Scoreboard onAdjust={(id, delta) => rpc("adjust_score", { p_team_id: id, p_delta: delta })} step={step} />
-              <div className="rounded-2xl border border-line p-4 text-sm text-haze">
-                <p className="mb-2 font-semibold text-chalk">Keyboard shortcuts</p>
-                <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
-                  {[
-                    ["C", "Mark correct"],
-                    ["W", "Mark wrong"],
-                    ["N", "Next question"],
-                    ["R", "Reveal (buzzer round)"],
-                    ["Space", "Start or pause the timer"],
-                  ].map(([k, v]) => (
-                    <div key={k} className="contents">
-                      <dt>
-                        <kbd className="rounded-md border border-line bg-stage-deep px-1.5 py-0.5 text-xs text-chalk">{k}</kbd>
-                      </dt>
-                      <dd>{v}</dd>
-                    </div>
-                  ))}
-                </dl>
-              </div>
             </aside>
           </div>
         </TabsContent>

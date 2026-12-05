@@ -1,12 +1,12 @@
 # Tour Arcade Quiz
 
-A live four-round quiz for tour groups. The quiz master runs the game from a laptop at `/admin`, and teams play from their phones at `/team-join`. Scores, turns, the buzzer and the timer update instantly on every screen through Supabase Realtime.
+A live elimination buzzer quiz for tour groups. The quiz master signs in at `/quizmaster` (not linked from the site, so bookmark it) and runs the game from a laptop, and teams play from their phones at `/team-join`. Scores, the buzzer and the timers update instantly on every screen through Supabase Realtime.
 
 ## Set up Supabase (once)
 
 1. Create a project at [supabase.com](https://supabase.com).
-2. In the dashboard, open **SQL Editor → New query**, paste all of [`supabase/schema.sql`](supabase/schema.sql) and click **Run**. This creates the tables, the access rules, the game logic and 20 starter questions.
-   Re-running it later resets everything, including scores and questions.
+2. In the dashboard, open **SQL Editor → New query**, paste all of [`supabase/schema.sql`](supabase/schema.sql) and click **Run**. This creates the tables, the access rules, the game logic and 54 gaming questions.
+   Re-running it later resets teams, questions and the game. Quiz master accounts are kept.
 3. Create your quiz master login: **Authentication → Users → Add user**, then enter your email and a password.
 4. Copy that user's **UID** and run this in the SQL Editor:
    ```sql
@@ -28,19 +28,27 @@ Add `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` under **Settings → Enviro
 
 ## Running a game
 
-1. Sign in at `/admin`. Under **Teams**, add each team and give it the code shown.
-2. Teams open the site on their phones, tap **Join game** and type their code.
-3. Click **Start quiz**. Pick the team that's answering, start the timer and mark the answer **Correct** or **Wrong**. Points follow the round's rules automatically.
-4. In the buzzer round (3), the question stays hidden until you click **Reveal to teams**. The first team to buzz gets the turn. If they're wrong, the next team in buzz order can steal.
+1. Sign in at `/quizmaster`. Under **Teams**, add each team and give it the code shown.
+2. Teams open the site on their phones, tap **Join game** and type their code. The control room counts who has joined.
+3. Once at least 4 teams have joined, click **Start the quiz**. From there it runs by itself:
+   - Each question appears on every phone. Teams race to tap the buzzer.
+   - The fastest team types its answer, which is checked automatically: **+10** right, **-5** wrong or out of time (20 seconds). A miss passes the turn to the next team that buzzed.
+   - When every team that buzzed has missed, or nobody buzzes within 15 seconds, the answer is shown and the next question follows.
+4. After the set number of questions (5 by default, change it in the lobby), the team with the lowest score for that round is eliminated. If teams tie for lowest, they play sudden death: only they can buzz, and each team that answers right is safe, until one is left to go out.
+5. Click **Start round N** for the next round. Round scores reset to 0 each round. The last team standing wins.
 
-Keyboard shortcuts in the control room: **C** correct, **W** wrong, **N** next question, **R** reveal, **Space** start or pause the timer.
+The quiz master can **Skip** a badly worded question (no points) and fix a wrongly marked answer with the + and − buttons.
+
+### Writing questions
+
+Questions are asked in order through the whole game, so plan on about `questions per round × (teams − 1)` plus a few spares for sudden death. Answer checking ignores case, punctuation and a leading "the", and forgives one typo (two on long answers, none on numbers). List alternatives with `|`, for example `Leonardo da Vinci|da Vinci`. The first one is shown to teams.
 
 ## How the data is protected
 
 - Teams and the public can read team names, scores and the live game state. They can't read questions, answers or other teams' codes.
 - Each team's code is its key: buzzing and sending answers both check it on the server.
 - Everything that changes the game requires a signed-in account listed in `admins`.
-- The game rules (points, steals, timer, turn resets) run in the database, so a modified browser can't cheat them.
+- The game rules (marking, points, buzz order, deadlines, elimination) run in the database on the server clock, so a modified browser can't cheat them. Open screens only ask the server to move on once a deadline has passed.
 
 ## Scripts
 

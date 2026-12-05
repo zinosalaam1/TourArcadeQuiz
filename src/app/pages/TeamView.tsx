@@ -2,19 +2,19 @@ import { useEffect, useState } from "react";
 import { useNavigate } from "react-router";
 import { AnimatePresence, motion } from "motion/react";
 import { LogOut, Send } from "lucide-react";
-import { ROUNDS, useGame } from "../contexts/GameContext";
+import { MIN_TEAMS, RULES, useGame } from "../contexts/GameContext";
 import Scoreboard from "../components/Scoreboard";
-import { LiveDot, Logo, Notice, Timer } from "../components/Stage";
+import { LastResult, LiveDot, Logo, Notice, PhaseHeadline, Timer } from "../components/Stage";
 import { supabase, teamPass } from "../../lib/supabase";
 
 const ORDINAL = ["1st", "2nd", "3rd", "4th", "5th", "6th", "7th", "8th"];
+const ord = (i: number) => ORDINAL[i] ?? `#${i + 1}`;
 
 export default function TeamView() {
   const navigate = useNavigate();
   const { teams, session, loading, error } = useGame();
   const [pass] = useState(teamPass.get);
   const [answer, setAnswer] = useState("");
-  const [sentFor, setSentFor] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState("");
 
@@ -22,12 +22,13 @@ export default function TeamView() {
     if (!pass) navigate("/team-join", { replace: true });
   }, [pass, navigate]);
 
-  // A new question clears the draft and any old error.
+  // A new question or a new turn clears the draft and any old error.
   const questionId = session?.current_question_id ?? null;
+  const activeTeam = session?.active_team ?? null;
   useEffect(() => {
     setAnswer("");
     setActionError("");
-  }, [questionId]);
+  }, [questionId, activeTeam]);
 
   const team = teams.find((t) => t.id === pass?.id);
 
@@ -50,12 +51,12 @@ export default function TeamView() {
     navigate("/");
   }
 
-  const round = ROUNDS[session.current_round];
-  const myTurn = session.active_team === team.id;
-  const isBuzzerRound = session.current_round === 3;
+  const playing = session.phase !== "lobby";
+  const spectator = playing && (!team.in_game || team.status === "out");
+  const myTurn = session.phase === "question" && session.active_team === team.id;
   const buzzPos = session.buzzer_order.indexOf(team.id);
-  const canBuzz = session.game_started && isBuzzerRound && buzzPos === -1 && team.status !== "locked";
-  const canAnswer = myTurn && session.question_text !== null && sentFor !== questionId;
+  const canBuzz = session.phase === "question" && team.in_game && team.status === "waiting";
+  const joined = teams.filter((t) => t.joined_at).length;
 
   const call = async (fn: string, args: Record<string, unknown>) => {
     setBusy(true);
@@ -73,9 +74,21 @@ export default function TeamView() {
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!answer.trim()) return;
-    if (await call("submit_answer", { p_answer: answer })) setSentFor(questionId);
+    if (answer.trim()) await call("submit_answer", { p_answer: answer });
   };
+
+  const buzzHint =
+    team.status === "answering"
+      ? "Your turn. Type your answer below."
+      : team.status === "buzzed"
+        ? `You buzzed ${ord(buzzPos)}. You're up if the teams ahead miss.`
+        : team.status === "failed"
+          ? "You've had your go on this one."
+          : team.status === "safe"
+            ? "You're safe. Sit back while the tied teams battle it out."
+            : session.active_team
+              ? "Another team is answering. Buzz now to be next in line."
+              : "Tap the buzzer the moment you know it.";
 
   return (
     <main className="mx-auto max-w-6xl px-4 pb-16 sm:px-6">
@@ -88,10 +101,12 @@ export default function TeamView() {
           </div>
         </div>
         <div className="flex items-center gap-4">
-          <p className="text-right">
-            <span className="block text-xs text-haze">Score</span>
-            <span className="score text-4xl">{team.score}</span>
-          </p>
+          {playing && (
+            <p className="text-right">
+              <span className="block text-xs text-haze">This round</span>
+              <span className="score text-4xl">{team.round_score}</span>
+            </p>
+          )}
           <button className="btn btn-text" onClick={leave} aria-label="Leave game">
             <LogOut className="h-5 w-5" />
           </button>
@@ -100,100 +115,94 @@ export default function TeamView() {
 
       <div className="grid gap-6 lg:grid-cols-[1fr_22rem]">
         <div className="space-y-6">
+          {spectator && session.phase !== "finished" && (
+            <p className="rounded-2xl border border-bad/40 bg-bad/10 px-5 py-3 text-bad" role="status">
+              {team.in_game
+                ? `You were eliminated in round ${team.eliminated_in}. Stick around and watch the rest.`
+                : "This game started without your team. You can watch along."}
+            </p>
+          )}
+
           <section
             className={`panel relative overflow-hidden p-6 sm:p-8 transition-shadow ${myTurn ? "turn-glow" : ""}`}
             aria-live="polite"
           >
             <div className="flex items-start justify-between gap-4">
-              <div>
-                <p className="text-sm text-haze">
-                  Round {session.current_round}: {round.name}
-                </p>
-                {session.game_started && session.round_question_count > 0 && (
-                  <p className="text-sm text-haze">
-                    Question {session.current_question_index + 1} of {session.round_question_count}
-                  </p>
+              <div className="text-sm text-haze">
+                {playing ? (
+                  <>
+                    <p>Round {session.round}</p>
+                    {session.sudden_death.length > 0 ? (
+                      <p className="font-semibold text-bad">Sudden death</p>
+                    ) : (
+                      session.question_number > 0 && (session.phase === "question" || session.phase === "reveal") && (
+                        <p>
+                          Question {session.question_number} of {session.questions_per_round}
+                        </p>
+                      )
+                    )}
+                  </>
+                ) : (
+                  <p>Lobby</p>
                 )}
               </div>
-              {session.game_started && <Timer session={session} size={72} />}
+              {(session.phase === "question" || session.phase === "reveal") && <Timer session={session} size={72} />}
             </div>
 
             <AnimatePresence mode="wait">
               <motion.div
-                key={`${questionId}-${session.question_text === null}`}
+                key={`${session.phase}-${questionId}`}
                 initial={{ opacity: 0, y: 8 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0 }}
                 transition={{ duration: 0.25 }}
                 className="mt-6 min-h-[7rem]"
               >
-                {!session.game_started ? (
-                  <p className="text-3xl font-display font-bold text-haze">Waiting for the quiz master to start.</p>
-                ) : session.question_text ? (
-                  <p className="text-[clamp(1.6rem,4.5vw,2.6rem)] font-display font-bold leading-tight">
-                    {session.question_text}
-                  </p>
-                ) : isBuzzerRound ? (
-                  <p className="text-3xl font-display font-bold text-haze">
-                    The question is hidden. Buzz first to win the turn.
-                  </p>
+                {session.phase === "lobby" ? (
+                  <>
+                    <p className="text-3xl font-display font-bold">You're in. Waiting for the quiz master to start.</p>
+                    <p className="mt-3 text-haze">
+                      {joined} of at least {MIN_TEAMS} teams have joined.
+                    </p>
+                  </>
                 ) : (
-                  <p className="text-3xl font-display font-bold text-haze">No question in this round yet.</p>
+                  <PhaseHeadline session={session} teams={teams} myTeamId={team.id} />
                 )}
               </motion.div>
             </AnimatePresence>
 
-            {myTurn && session.game_started && (
-              <p className="mt-6 inline-flex rounded-full bg-bulb px-4 py-1.5 font-semibold text-stage-deep">
-                Your turn to answer
-              </p>
-            )}
-            {team.status === "locked" && (
-              <p className="mt-6 inline-flex rounded-full bg-bad/15 px-4 py-1.5 font-semibold text-bad">
-                Locked out of this question
-              </p>
-            )}
+            <LastResult session={session} teams={teams} myTeamId={team.id} />
           </section>
 
-          {isBuzzerRound && session.game_started && (
-            <section className="flex flex-col items-center gap-6 py-4" aria-label="Buzzer">
+          {session.phase === "question" && !spectator && !myTurn && (
+            <section className="flex flex-col items-center gap-5 py-2" aria-label="Buzzer">
               <button className="buzzer" onClick={buzz} disabled={!canBuzz || busy}>
-                {buzzPos === -1 ? "BUZZ" : ORDINAL[buzzPos] ?? `#${buzzPos + 1}`}
+                {buzzPos === -1 ? "BUZZ" : ord(buzzPos)}
               </button>
-              <p className="text-haze" role="status">
-                {buzzPos === 0
-                  ? "You buzzed first!"
-                  : buzzPos > 0
-                    ? `You buzzed ${ORDINAL[buzzPos] ?? `#${buzzPos + 1}`}. You can steal if they miss.`
-                    : team.status === "locked"
-                      ? "You've had your go on this one."
-                      : "Tap the button the moment you know it."}
+              <p className="text-center text-haze" role="status">
+                {buzzHint}
               </p>
             </section>
           )}
 
-          {canAnswer && (
-            <form onSubmit={submit} className="panel space-y-3 p-5">
+          {myTurn && (
+            <form onSubmit={submit} className="panel turn-glow space-y-3 p-5">
               <label htmlFor="answer" className="font-semibold">
                 Your answer
               </label>
-              <textarea
+              <input
                 id="answer"
-                className="field min-h-24 text-xl"
+                className="field text-xl"
                 value={answer}
                 onChange={(e) => setAnswer(e.target.value)}
                 maxLength={500}
+                autoComplete="off"
                 autoFocus
               />
               <button type="submit" className="btn btn-bulb h-12 w-full" disabled={busy || !answer.trim()}>
-                <Send className="h-4 w-4" /> {busy ? "Sending…" : "Send answer"}
+                <Send className="h-4 w-4" /> {busy ? "Checking…" : "Lock it in"}
               </button>
             </form>
-          )}
-          {myTurn && sentFor === questionId && (
-            <p className="panel p-5 text-haze" role="status">
-              Answer sent. The quiz master will mark it.
-            </p>
           )}
           {actionError && (
             <p className="text-bad" role="alert">
@@ -202,9 +211,9 @@ export default function TeamView() {
           )}
 
           <section className="rounded-2xl border border-line p-5">
-            <h2 className="mb-2 font-semibold">How {round.name.toLowerCase()} works</h2>
+            <h2 className="mb-2 font-semibold">How it works</h2>
             <ul className="list-disc space-y-1 pl-5 text-sm text-haze">
-              {round.rules.map((r) => (
+              {RULES.map((r) => (
                 <li key={r}>{r}</li>
               ))}
             </ul>

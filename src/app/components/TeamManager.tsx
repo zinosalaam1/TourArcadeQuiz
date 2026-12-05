@@ -59,7 +59,7 @@ export default function TeamManager() {
     <div className="max-w-3xl space-y-8">
       <div>
         <h2 className="text-2xl font-bold">Teams</h2>
-        <p className="text-sm text-haze">Give each team its code. Anyone with the code can play as that team.</p>
+        <p className="text-sm text-haze">Give each team its code. Anyone with the code can play as that team. At least 4 teams must join before the quiz can start.</p>
       </div>
 
       <form onSubmit={add} className="panel grid gap-4 p-6 sm:grid-cols-[1fr_10rem_auto] sm:items-end">
@@ -98,6 +98,9 @@ export default function TeamManager() {
           {teams.map((t) => (
             <li key={t.id} className="flex items-center gap-4 bg-panel/50 px-4 py-3">
               <span className="min-w-0 flex-1 truncate font-semibold">{t.name}</span>
+              <span className={`text-xs ${t.joined_at ? "text-good" : "text-haze"}`}>
+                {t.joined_at ? "Joined" : "Not joined"}
+              </span>
               <span className="score tracking-widest text-bulb">{codes[t.id] ?? "…"}</span>
               <button className="btn btn-text h-8 p-1" onClick={() => copy(t.id)} aria-label={`Copy ${t.name}'s code`}>
                 {copied === t.id ? <span className="text-xs text-good">Copied</span> : <Copy className="h-4 w-4" />}

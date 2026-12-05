@@ -1,6 +1,6 @@
 import { Link } from "react-router";
 import { motion } from "motion/react";
-import { ROUNDS } from "../contexts/GameContext";
+import { RULES } from "../contexts/GameContext";
 import { teamPass } from "../../lib/supabase";
 import { Logo } from "../components/Stage";
 
@@ -42,18 +42,15 @@ export default function Landing() {
         </Link>
       </section>
 
-      <section className="mt-14" aria-labelledby="rounds">
-        <h2 id="rounds" className="mb-4 text-xl font-bold">
-          Four rounds
+      <section className="mt-14" aria-labelledby="rules">
+        <h2 id="rules" className="mb-4 text-xl font-bold">
+          Fastest finger, last team standing
         </h2>
-        <ol className="grid gap-px overflow-hidden rounded-2xl border border-line bg-line sm:grid-cols-4">
-          {Object.entries(ROUNDS).map(([n, r]) => (
-            <li key={n} className="bg-stage p-5">
-              <p className="score text-4xl text-bulb">{n}</p>
-              <p className="mt-2 font-semibold">{r.name}</p>
-              <p className="mt-1 text-sm text-haze">
-                +{r.correct} right{r.wrong ? `, ${r.wrong} wrong` : ""}
-              </p>
+        <ol className="grid gap-px overflow-hidden rounded-2xl border border-line bg-line sm:grid-cols-5">
+          {RULES.map((r, i) => (
+            <li key={r} className="bg-stage p-5">
+              <p className="score text-4xl text-bulb">{i + 1}</p>
+              <p className="mt-2 text-sm">{r}</p>
             </li>
           ))}
         </ol>
