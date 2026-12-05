@@ -317,6 +317,15 @@ create policy "admins run the game"    on game_session for update using (is_admi
 create policy "admins read answers"   on answers for select using (is_admin());
 create policy "admins delete answers" on answers for delete using (is_admin());
 
+-- Newer Supabase projects don't grant table access to the API roles automatically.
+-- These grants open the tables to the API; the policies above still decide which rows.
+grant usage on schema public to anon, authenticated;
+grant select on teams, game_session to anon, authenticated;
+grant select on admins to authenticated;
+grant select, insert, update, delete on teams, team_codes, questions, answers to authenticated;
+grant update on game_session to authenticated;
+grant usage, select on all sequences in schema public to authenticated;
+
 -- Team and public functions are callable without signing in; admin ones check is_admin().
 revoke execute on all functions in schema public from public, anon;
 grant execute on function join_team(text), buzz(bigint, text), submit_answer(bigint, text, text), is_admin()
