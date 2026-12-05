@@ -1,13 +1,15 @@
 import { useCallback, useEffect, useState } from "react";
 import { useNavigate } from "react-router";
-import { Check, LogOut, Play, RotateCcw, SkipForward, X } from "lucide-react";
+import { Check, LogOut, Play, QrCode, RotateCcw, SkipForward, Volume2, VolumeX, X } from "lucide-react";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "../components/ui/tabs";
 import { MIN_TEAMS, teamName, useGame } from "../contexts/GameContext";
 import Scoreboard from "../components/Scoreboard";
 import QuestionManager from "../components/QuestionManager";
 import TeamManager from "../components/TeamManager";
+import JoinCodes from "../components/JoinCodes";
 import { LastResult, LiveDot, Logo, Notice, PhaseHeadline, Timer } from "../components/Stage";
 import { must, supabase } from "../../lib/supabase";
+import { useGameSounds, useMuted } from "../../lib/sound";
 
 interface Answer {
   id: number;
@@ -25,6 +27,9 @@ export default function AdminPanel() {
   const [answers, setAnswers] = useState<Answer[]>([]);
   const [step, setStep] = useState(5);
   const [actionError, setActionError] = useState("");
+  const [muted, toggleMute] = useMuted();
+  const [showCodes, setShowCodes] = useState(false);
+  useGameSounds(session);
 
   // Only signed-in quiz masters get in.
   useEffect(() => {
@@ -116,6 +121,9 @@ export default function AdminPanel() {
               <RotateCcw className="h-4 w-4" /> Reset game
             </button>
           )}
+          <button className="btn btn-text" onClick={toggleMute} aria-label={muted ? "Turn sound on" : "Turn sound off"}>
+            {muted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
+          </button>
           <button className="btn btn-text" onClick={signOut}>
             <LogOut className="h-4 w-4" /> Sign out
           </button>
@@ -130,6 +138,8 @@ export default function AdminPanel() {
           </button>
         </p>
       )}
+
+      {showCodes && <JoinCodes onClose={() => setShowCodes(false)} />}
 
       <Tabs defaultValue="game" className="gap-6">
         <TabsList className="h-11 bg-panel p-1">
@@ -177,13 +187,18 @@ export default function AdminPanel() {
                       About {session.questions_per_round * (planned - 1)} questions in all, plus any sudden death.
                     </span>
                   </label>
-                  <button
-                    className="btn btn-bulb h-14 px-8 text-lg"
-                    disabled={joined < MIN_TEAMS}
-                    onClick={() => rpc("start_game")}
-                  >
-                    <Play className="h-5 w-5" /> Start the quiz
-                  </button>
+                  <div className="flex flex-wrap gap-3">
+                    <button
+                      className="btn btn-bulb h-14 px-8 text-lg"
+                      disabled={joined < MIN_TEAMS}
+                      onClick={() => rpc("start_game")}
+                    >
+                      <Play className="h-5 w-5" /> Start the quiz
+                    </button>
+                    <button className="btn btn-quiet h-14 px-6" onClick={() => setShowCodes(true)}>
+                      <QrCode className="h-5 w-5" /> Show join QR codes
+                    </button>
+                  </div>
                 </section>
               ) : (
                 <section

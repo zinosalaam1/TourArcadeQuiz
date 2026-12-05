@@ -31,6 +31,9 @@ export interface GameSession {
   sudden_death: number[];
   current_question_id: number | null;
   question_text: string | null;
+  question_media_url: string | null;
+  question_media_type: "image" | "audio" | null;
+  question_started_at: string | null;
   active_team: number | null;
   buzzer_order: number[];
   buzz_callsigns: string[];

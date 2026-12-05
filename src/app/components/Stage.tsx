@@ -1,4 +1,7 @@
-import { Crown } from "lucide-react";
+import { useEffect, useState } from "react";
+import { motion } from "motion/react";
+import { Crown, Flame, Trophy, Zap } from "lucide-react";
+import { supabase } from "../../lib/supabase";
 import { GameSession, Team, teamName, useCountdown, useGame } from "../contexts/GameContext";
 
 /** Countdown ring for whatever the game is waiting on. Turns coral in the last five seconds. */
@@ -70,16 +73,41 @@ export function Notice({ title, children }: { title: string; children?: React.Re
 
 const you = (teams: Team[], id: number | null, mine?: number) => (id === mine ? "You" : teamName(teams, id));
 
+/** The picture or sound clip that goes with a question. */
+export function QuestionMedia({ session }: { session: GameSession }) {
+  const url = session.question_media_url;
+  if (!url) return null;
+  return session.question_media_type === "audio" ? (
+    <div className="mt-4 rounded-xl bg-stage-deep p-3">
+      <p className="mb-2 text-sm text-haze">Listen to the clip</p>
+      <audio key={url} src={url} controls preload="auto" className="w-full" />
+    </div>
+  ) : (
+    <img
+      key={url}
+      src={url}
+      alt="Picture for this question"
+      className="mt-4 max-h-[45vh] w-auto max-w-full rounded-xl object-contain"
+    />
+  );
+}
+
 /** The big line on the stage for every phase after the lobby. */
 export function PhaseHeadline({ session, teams, myTeamId }: { session: GameSession; teams: Team[]; myTeamId?: number }) {
   const big = "text-[clamp(1.6rem,4.5vw,2.6rem)] font-display font-bold leading-tight";
   switch (session.phase) {
     case "question":
-      return <p className={big}>{session.question_text}</p>;
+      return (
+        <>
+          <p className={big}>{session.question_text}</p>
+          <QuestionMedia session={session} />
+        </>
+      );
     case "reveal":
       return (
         <>
           <p className="text-lg text-haze">{session.question_text}</p>
+          {session.question_media_type === "image" && <QuestionMedia session={session} />}
           <p className="mt-3 text-sm text-good">Answer</p>
           <p className={big}>{session.revealed_answer}</p>
         </>
@@ -96,6 +124,7 @@ export function PhaseHeadline({ session, teams, myTeamId }: { session: GameSessi
     }
     case "finished":
       return (
+        <>
         <div className="flex items-center gap-4">
           <Crown className="h-14 w-14 shrink-0 text-bulb" aria-hidden />
           <div>
@@ -105,6 +134,8 @@ export function PhaseHeadline({ session, teams, myTeamId }: { session: GameSessi
             </p>
           </div>
         </div>
+        <Awards teams={teams} />
+        </>
       );
     case "no_questions":
       return <p className={`${big} text-haze`}>Out of questions. The quiz master is adding more.</p>;
@@ -132,5 +163,46 @@ export function LastResult({ session, teams, myTeamId }: { session: GameSession;
     >
       {text}
     </p>
+  );
+}
+
+interface Award {
+  award: string;
+  callsign: string;
+  team_id: number;
+  detail: string;
+}
+
+const AWARD_ICON: Record<string, typeof Trophy> = { MVP: Trophy, "Fastest Finger": Zap, "Most Daring": Flame };
+
+/** Player awards on the final screen. */
+function Awards({ teams }: { teams: Team[] }) {
+  const [awards, setAwards] = useState<Award[]>([]);
+  useEffect(() => {
+    supabase.rpc("game_awards").then(({ data }) => setAwards((data as Award[]) ?? []));
+  }, []);
+  if (awards.length === 0) return null;
+  return (
+    <ul className="mt-8 grid grid-cols-1 gap-3 sm:grid-cols-3" aria-label="Awards">
+      {awards.map((a, i) => {
+        const Icon = AWARD_ICON[a.award] ?? Trophy;
+        return (
+          <motion.li
+            key={a.award}
+            initial={{ opacity: 0, y: 16, scale: 0.95 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            transition={{ delay: 0.4 + i * 0.35, type: "spring", stiffness: 300, damping: 22 }}
+            className="rounded-2xl border border-line bg-stage-deep p-4"
+          >
+            <p className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-bulb">
+              <Icon className="h-4 w-4" aria-hidden /> {a.award}
+            </p>
+            <p className="mt-2 break-words text-xl font-bold font-display">{a.callsign}</p>
+            <p className="text-sm text-haze">{teamName(teams, a.team_id)}</p>
+            <p className="mt-1 text-sm">{a.detail}</p>
+          </motion.li>
+        );
+      })}
+    </ul>
   );
 }

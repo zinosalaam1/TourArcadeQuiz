@@ -1,11 +1,12 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router";
 import { AnimatePresence, motion } from "motion/react";
-import { LogOut, Send } from "lucide-react";
+import { LogOut, Send, Volume2, VolumeX } from "lucide-react";
 import { MIN_TEAMS, RULES, useGame } from "../contexts/GameContext";
 import Scoreboard from "../components/Scoreboard";
 import { LastResult, LiveDot, Logo, Notice, PhaseHeadline, Timer } from "../components/Stage";
 import { supabase, teamPass } from "../../lib/supabase";
+import { sound, useGameSounds, useMuted, vibrate } from "../../lib/sound";
 
 const ORDINAL = ["1st", "2nd", "3rd", "4th", "5th", "6th", "7th", "8th"];
 const ord = (i: number) => ORDINAL[i] ?? `#${i + 1}`;
@@ -31,6 +32,8 @@ export default function TeamView() {
   }, [questionId, activeTeam]);
 
   const team = teams.find((t) => t.id === pass?.id);
+  const [muted, toggleMute] = useMuted();
+  useGameSounds(session, pass?.id);
 
   if (!pass) return null;
   if (error) return <Notice title="Can't load the game">{error}</Notice>;
@@ -68,7 +71,9 @@ export default function TeamView() {
   };
 
   const buzz = () => {
-    navigator.vibrate?.(60);
+    sound.unlock();
+    sound.play("buzz");
+    vibrate(60);
     call("buzz", {});
   };
 
@@ -110,7 +115,10 @@ export default function TeamView() {
               <span className="score text-4xl">{team.round_score}</span>
             </p>
           )}
-          <button className="btn btn-text" onClick={leave} aria-label="Leave game">
+          <button className="btn btn-text px-2" onClick={toggleMute} aria-label={muted ? "Turn sound on" : "Turn sound off"}>
+            {muted ? <VolumeX className="h-5 w-5" /> : <Volume2 className="h-5 w-5" />}
+          </button>
+          <button className="btn btn-text px-2" onClick={leave} aria-label="Leave game">
             <LogOut className="h-5 w-5" />
           </button>
         </div>

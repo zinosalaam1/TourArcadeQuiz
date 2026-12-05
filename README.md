@@ -29,7 +29,7 @@ Add `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` under **Settings → Enviro
 ## Running a game
 
 1. Sign in at `/quizmaster`. Under **Teams**, add each team and give it the code shown.
-2. Players open the site on their phones, tap **Join game**, type their team's code and pick a callsign. Callsigns are unique across the whole game (ignoring capitals), and several players can join the same team. The same phone can rejoin with its callsign; anyone else trying it is told it's taken. The control room counts teams that have joined, and you can remove a player under **Teams** to free their callsign.
+2. In the lobby, click **Show join QR codes** and put it on a screen. Players scan their team's code (or open the site, tap **Join game** and type it) and pick a callsign. Callsigns are unique across the whole game (ignoring capitals), and several players can join the same team. The same phone can rejoin with its callsign; anyone else trying it is told it's taken. The control room counts teams that have joined, and you can remove a player under **Teams** to free their callsign.
 3. Once at least 4 teams have joined, click **Start the quiz**. From there it runs by itself:
    - Each question appears on every phone. Teams race to tap the buzzer.
    - The fastest team types its answer, which is checked automatically: **+10** right, **-5** wrong or out of time (20 seconds). A miss passes the turn to the next team that buzzed.
@@ -37,11 +37,17 @@ Add `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` under **Settings → Enviro
 4. After the set number of questions (5 by default, change it in the lobby), the team with the lowest score for that round is eliminated. If teams tie for lowest, they play sudden death: only they can buzz, and each team that answers right is safe, until one is left to go out.
 5. Click **Start round N** for the next round. Round scores reset to 0 each round. The last team standing wins.
 
+When the game ends, everyone sees the champion plus three player awards: **MVP** (most correct answers), **Fastest Finger** (quickest average buzz) and **Most Daring** (most wrong answers).
+
+Phones play arcade sounds and vibrate when it's your team's turn. Sound starts after the first tap (browsers require it); the speaker button mutes it.
+
 The quiz master can **Skip** a badly worded question (no points) and fix a wrongly marked answer with the + and − buttons.
 
 ### Writing questions
 
 Questions are asked in order through the whole game, so plan on about `questions per round × (teams − 1)` plus a few spares for sudden death. Answer checking ignores case, punctuation and a leading "the", and forgives one typo (two on long answers, none on numbers). List alternatives with `|`, for example `Leonardo da Vinci|da Vinci`. The first one is shown to teams.
+
+Any question can have a picture or a sound clip (up to 10 MB), for example a blurred screenshot, a character silhouette or a few seconds of a soundtrack. Upload it in the question editor. Files are stored in the public `question-media` Supabase Storage bucket under random names, so they can't be guessed before the question is asked.
 
 ## How the data is protected
 

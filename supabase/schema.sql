@@ -16,7 +16,7 @@
 
 create extension if not exists fuzzystrmatch with schema extensions;
 
-drop table if exists answers, game_session, players, team_codes, questions, teams cascade;
+drop table if exists buzzes, answers, game_session, players, team_codes, questions, teams cascade;
 drop function if exists submit_answer(bigint, text, text), buzz(bigint, text), join_team(text),
   assert_team(bigint, text), _fail(bigint, text);
 drop function if exists mark_answer(boolean), set_timer(text), round_seconds(int),
@@ -68,6 +68,8 @@ create table questions (
   position   int  not null default 0,
   question   text not null check (length(trim(question)) > 0),
   answer     text not null check (length(trim(answer)) > 0),
+  media_url  text,  -- optional picture or sound clip, shown to teams with the question
+  media_type text check (media_type in ('image', 'audio')),
   created_at timestamptz not null default now()
 );
 
@@ -83,6 +85,9 @@ create table game_session (
   sudden_death        bigint[] not null default '{}',  -- tied teams still fighting; empty when none
   current_question_id bigint references questions on delete set null,
   question_text       text,
+  question_media_url  text,
+  question_media_type text,
+  question_started_at timestamptz,
   active_team         bigint references teams on delete set null,  -- team with the turn
   buzzer_order        bigint[] not null default '{}',
   buzz_callsigns      text[] not null default '{}',  -- who pressed the buzzer, in step with buzzer_order
@@ -98,6 +103,15 @@ create table game_session (
   eliminated_team     bigint references teams on delete set null,
   winner              bigint references teams on delete set null,
   updated_at          timestamptz not null default now()
+);
+
+-- Every buzz, with how fast it came, for the end-of-game awards.
+create table buzzes (
+  id         bigint generated always as identity primary key,
+  team_id    bigint not null references teams on delete cascade,
+  callsign   text not null,
+  ms         int not null,  -- milliseconds after the question appeared
+  created_at timestamptz not null default now()
 );
 
 create table answers (
@@ -195,6 +209,7 @@ begin
          q_cursor = s.q_cursor + 1,
          question_number = s.question_number + case when cardinality(s.sudden_death) = 0 then 1 else 0 end,
          current_question_id = q.id, question_text = q.question,
+         question_media_url = q.media_url, question_media_type = q.media_type, question_started_at = now(),
          active_team = null, buzzer_order = '{}', buzz_callsigns = '{}', failed_teams = '{}',
          buzz_deadline = now() + make_interval(secs => quiz_seconds('buzz')),
          answer_deadline = null, next_at = null, revealed_answer = null,
@@ -349,6 +364,8 @@ begin
   if s.active_team is null and now() > s.buzz_deadline then raise exception 'Buzzing has closed for this question'; end if;
   -- Team already buzzed, missed, is sitting out sudden death or is eliminated: nothing to do.
   if not exists (select 1 from teams where id = me.team_id and in_game and status = 'waiting') then return; end if;
+  insert into buzzes (team_id, callsign, ms)
+    values (me.team_id, me.callsign, greatest(0, extract(epoch from now() - s.question_started_at) * 1000)::int);
 
   if s.active_team is null then
     update teams set status = 'answering' where id = me.team_id;
@@ -412,6 +429,7 @@ begin
   end if;
 
   delete from answers where true;
+  delete from buzzes where true;
   update teams
      set in_game = joined_at is not null,
          status = case when joined_at is not null then 'waiting' else 'out' end,
@@ -488,14 +506,37 @@ language plpgsql security definer set search_path = public as $$
 begin
   perform assert_admin();
   delete from answers where true;
+  delete from buzzes where true;
   update teams set score = 0, round_score = 0, status = 'waiting', in_game = false, eliminated_in = null where true;
   update game_session
      set phase = 'lobby', round = 1, question_number = 0, q_cursor = 0, sudden_death = '{}',
          current_question_id = null, question_text = null, active_team = null, buzzer_order = '{}',
          buzz_callsigns = '{}', failed_teams = '{}', buzz_deadline = null, answer_deadline = null,
-         next_at = null, revealed_answer = null, last_team = null, last_callsign = null, last_answer = null, last_correct = null,
+         next_at = null, revealed_answer = null, last_team = null, last_callsign = null,
+         question_media_url = null, question_media_type = null, question_started_at = null, last_answer = null, last_correct = null,
          eliminated_team = null, winner = null, updated_at = now()
    where id = 1;
+end $$;
+
+-- ---------------------------------------------------------------- awards
+
+-- Player awards for the results screen, once the game is over.
+create or replace function game_awards()
+returns table (award text, callsign text, team_id bigint, detail text)
+language plpgsql stable security definer set search_path = public as $$
+begin
+  if (select phase from game_session where id = 1) <> 'finished' then return; end if;
+  return query
+  (select 'MVP'::text, a.callsign, a.team_id, count(*) || ' correct answers'
+     from answers a where a.correct and a.callsign is not null
+    group by a.callsign, a.team_id order by count(*) desc, min(a.created_at) limit 1)
+  union all
+  (select 'Fastest Finger', b.callsign, b.team_id, round(avg(b.ms) / 1000.0, 1) || 's average buzz'
+     from buzzes b group by b.callsign, b.team_id order by avg(b.ms), b.callsign limit 1)
+  union all
+  (select 'Most Daring', a.callsign, a.team_id, count(*) || ' wrong answers and still buzzing'
+     from answers a where not a.correct and a.callsign is not null
+    group by a.callsign, a.team_id order by count(*) desc, min(a.created_at) limit 1);
 end $$;
 
 -- ---------------------------------------------------------------- access rules
@@ -507,6 +548,7 @@ alter table players      enable row level security;
 alter table questions    enable row level security;
 alter table game_session enable row level security;
 alter table answers      enable row level security;
+alter table buzzes       enable row level security;
 
 drop policy if exists "admins see themselves" on admins;
 create policy "admins see themselves" on admins for select using (user_id = auth.uid());
@@ -534,11 +576,25 @@ grant usage, select on all sequences in schema public to authenticated;
 
 revoke execute on all functions in schema public from public, anon, authenticated;
 grant execute on function is_admin() to anon, authenticated;
-grant execute on function join_team(text, text, uuid), buzz(bigint, uuid), submit_answer(bigint, uuid, text), tick()
+grant execute on function join_team(text, text, uuid), buzz(bigint, uuid), submit_answer(bigint, uuid, text), tick(),
+  game_awards()
   to anon, authenticated;
 grant execute on function start_game(), start_next_round(), continue_game(), skip_question(),
   set_questions_per_round(int), adjust_score(bigint, int), create_team(text, text), reset_game()
   to authenticated;
+
+-- Picture and sound clips for questions. Public to view (file names are random), only quiz masters upload.
+insert into storage.buckets (id, name, public) values ('question-media', 'question-media', true)
+on conflict (id) do update set public = true;
+drop policy if exists "quiz masters add question media" on storage.objects;
+drop policy if exists "quiz masters change question media" on storage.objects;
+drop policy if exists "quiz masters remove question media" on storage.objects;
+create policy "quiz masters add question media" on storage.objects for insert to authenticated
+  with check (bucket_id = 'question-media' and public.is_admin());
+create policy "quiz masters change question media" on storage.objects for update to authenticated
+  using (bucket_id = 'question-media' and public.is_admin());
+create policy "quiz masters remove question media" on storage.objects for delete to authenticated
+  using (bucket_id = 'question-media' and public.is_admin());
 
 -- ---------------------------------------------------------------- realtime
 

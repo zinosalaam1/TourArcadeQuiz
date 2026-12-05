@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Link, useNavigate } from "react-router";
+import { Link, useNavigate, useSearchParams } from "react-router";
 import { ArrowLeft } from "lucide-react";
 import { supabase, teamPass } from "../../lib/supabase";
 import { Logo } from "../components/Stage";
@@ -14,7 +14,10 @@ function deviceToken() {
 }
 
 export default function TeamJoin() {
-  const [code, setCode] = useState("");
+  // A scanned QR code fills the team code in.
+  const [params] = useSearchParams();
+  const fromQr = (params.get("code") ?? "").toUpperCase().slice(0, 20);
+  const [code, setCode] = useState(fromQr);
   const [callsign, setCallsign] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -70,7 +73,7 @@ export default function TeamJoin() {
             autoCapitalize="characters"
             spellCheck={false}
             maxLength={20}
-            autoFocus
+            autoFocus={!fromQr}
           />
         </div>
         <div className="space-y-2">
@@ -89,6 +92,7 @@ export default function TeamJoin() {
             autoComplete="nickname"
             spellCheck={false}
             maxLength={24}
+            autoFocus={Boolean(fromQr)}
             aria-describedby="callsign-hint"
           />
           <p id="callsign-hint" className="text-xs text-haze">
