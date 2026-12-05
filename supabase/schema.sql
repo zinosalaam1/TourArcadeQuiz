@@ -16,8 +16,9 @@
 
 create extension if not exists fuzzystrmatch with schema extensions;
 
-drop table if exists answers, game_session, team_codes, questions, teams cascade;
-drop function if exists submit_answer(bigint, text, text);
+drop table if exists answers, game_session, players, team_codes, questions, teams cascade;
+drop function if exists submit_answer(bigint, text, text), buzz(bigint, text), join_team(text),
+  assert_team(bigint, text), _fail(bigint, text);
 drop function if exists mark_answer(boolean), set_timer(text), round_seconds(int),
   game_session_sync(), questions_touch_session() cascade;
 
@@ -49,6 +50,17 @@ create table team_codes (
   code    text not null unique check (code = upper(code) and length(code) between 4 and 20)
 );
 
+-- Each person playing, with a callsign unique across the whole game. The token is the device's
+-- secret key for buzzing and answering; nobody can read it back.
+create table players (
+  id        bigint generated always as identity primary key,
+  team_id   bigint not null references teams on delete cascade,
+  callsign  text not null check (callsign ~ '^[A-Za-z0-9][A-Za-z0-9 _-]{0,18}[A-Za-z0-9]$'),
+  token     uuid not null,
+  joined_at timestamptz not null default now()
+);
+create unique index players_callsign_unique on players (lower(callsign));
+
 -- One pool of questions, used in order through the whole game. Admins only.
 -- Separate accepted answers with |, e.g. 'Leonardo da Vinci|da Vinci'. The first is shown on reveal.
 create table questions (
@@ -73,12 +85,14 @@ create table game_session (
   question_text       text,
   active_team         bigint references teams on delete set null,  -- team with the turn
   buzzer_order        bigint[] not null default '{}',
+  buzz_callsigns      text[] not null default '{}',  -- who pressed the buzzer, in step with buzzer_order
   failed_teams        bigint[] not null default '{}',
   buzz_deadline       timestamptz,  -- when buzzing closes if nobody has the turn
   answer_deadline     timestamptz,  -- when the team with the turn runs out of time
   next_at             timestamptz,  -- when the reveal moves on
   revealed_answer     text,
   last_team           bigint references teams on delete set null,
+  last_callsign       text,
   last_answer         text,         -- null with last_correct = false means they ran out of time
   last_correct        boolean,
   eliminated_team     bigint references teams on delete set null,
@@ -89,6 +103,7 @@ create table game_session (
 create table answers (
   id          bigint generated always as identity primary key,
   team_id     bigint not null references teams on delete cascade,
+  callsign    text,
   question_id bigint references questions on delete set null,
   answer_text text not null check (length(answer_text) between 1 and 500),
   correct     boolean not null,
@@ -118,12 +133,14 @@ begin
   if not is_admin() then raise exception 'Only the quiz master can do this'; end if;
 end $$;
 
-create or replace function assert_team(p_team_id bigint, p_code text) returns void
+-- Checks a player's device key and returns the player.
+create or replace function assert_player(p_player_id bigint, p_token uuid) returns players
 language plpgsql stable security definer set search_path = public as $$
+declare p players;
 begin
-  if not exists (select 1 from team_codes where team_id = p_team_id and code = upper(trim(p_code))) then
-    raise exception 'Team code is not valid. Join again with your code.';
-  end if;
+  select * into p from players where id = p_player_id and token = p_token;
+  if p.id is null then raise exception 'You are not signed in to a team. Join again with your code.'; end if;
+  return p;
 end $$;
 
 -- Lowercase, drop a leading "the/a/an", then keep only letters and digits.
@@ -178,10 +195,10 @@ begin
          q_cursor = s.q_cursor + 1,
          question_number = s.question_number + case when cardinality(s.sudden_death) = 0 then 1 else 0 end,
          current_question_id = q.id, question_text = q.question,
-         active_team = null, buzzer_order = '{}', failed_teams = '{}',
+         active_team = null, buzzer_order = '{}', buzz_callsigns = '{}', failed_teams = '{}',
          buzz_deadline = now() + make_interval(secs => quiz_seconds('buzz')),
          answer_deadline = null, next_at = null, revealed_answer = null,
-         last_team = null, last_answer = null, last_correct = null,
+         last_team = null, last_callsign = null, last_answer = null, last_correct = null,
          updated_at = now()
    where id = 1;
 end $$;
@@ -229,13 +246,13 @@ begin
 end $$;
 
 -- A wrong answer or running out of time: -5, then the question moves on.
-create or replace function _fail(p_team bigint, p_answer text) returns void
+create or replace function _fail(p_team bigint, p_answer text, p_callsign text) returns void
 language plpgsql security definer set search_path = public as $$
 begin
   update teams set score = score - 5, round_score = round_score - 5, status = 'failed' where id = p_team;
   update game_session
      set failed_teams = failed_teams || p_team, active_team = null, answer_deadline = null,
-         last_team = p_team, last_answer = p_answer, last_correct = false, updated_at = now()
+         last_team = p_team, last_callsign = p_callsign, last_answer = p_answer, last_correct = false, updated_at = now()
    where id = 1;
   perform _promote_next();
 end $$;
@@ -288,7 +305,7 @@ begin
   select * into s from game_session where id = 1 for update;
   if s.phase = 'question' then
     if s.active_team is not null and now() > s.answer_deadline then
-      perform _fail(s.active_team, null);
+      perform _fail(s.active_team, null, s.buzz_callsigns[array_position(s.buzzer_order, s.active_team)]);
     elsif s.active_team is null and now() > s.buzz_deadline then
       perform _reveal(null);
     end if;
@@ -299,66 +316,82 @@ end $$;
 
 -- ---------------------------------------------------------------- team functions
 
--- Checks a code and marks the team as joined.
-create or replace function join_team(p_code text)
-returns table (id bigint, name text)
+-- Joins a team with its code under a callsign. The same device (same token) can rejoin with its
+-- callsign; anyone else gets "taken". Returns the team and the player.
+create or replace function join_team(p_code text, p_callsign text, p_token uuid)
+returns table (team_id bigint, team_name text, player_id bigint, callsign text)
 language plpgsql security definer set search_path = public as $$
-#variable_conflict use_column
+declare t teams; p players; cs text := regexp_replace(trim(coalesce(p_callsign, '')), '\s+', ' ', 'g');
 begin
-  return query
-  update teams t set joined_at = coalesce(t.joined_at, now())
-    from team_codes c
-   where c.team_id = t.id and c.code = upper(trim(p_code))
-  returning t.id, t.name;
+  select teams.* into t from teams join team_codes c on c.team_id = teams.id where c.code = upper(trim(p_code));
+  if t.id is null then raise exception 'No team uses that code. Check it with your quiz master.'; end if;
+  if cs !~ '^[A-Za-z0-9][A-Za-z0-9 _-]{0,18}[A-Za-z0-9]$' then
+    raise exception 'Callsigns are 2 to 20 letters or numbers (spaces, - and _ allowed inside).';
+  end if;
+
+  select * into p from players where lower(players.callsign) = lower(cs);
+  if p.id is null then
+    insert into players (team_id, callsign, token) values (t.id, cs, p_token) returning * into p;
+  elsif p.token <> p_token or p.team_id <> t.id then
+    raise exception 'The callsign "%" is taken. Pick another one.', p.callsign;
+  end if;
+
+  update teams set joined_at = coalesce(joined_at, now()) where id = t.id;
+  return query select t.id, t.name, p.id, p.callsign;
 end $$;
 
-create or replace function buzz(p_team_id bigint, p_code text) returns void
+create or replace function buzz(p_player_id bigint, p_token uuid) returns void
 language plpgsql security definer set search_path = public as $$
-declare s game_session;
+declare me players := assert_player(p_player_id, p_token); s game_session;
 begin
-  perform assert_team(p_team_id, p_code);
   select * into s from game_session where id = 1 for update;  -- one buzz at a time: first wins
   if s.phase <> 'question' then raise exception 'There is no question to buzz on right now'; end if;
   if s.active_team is null and now() > s.buzz_deadline then raise exception 'Buzzing has closed for this question'; end if;
-  -- Already buzzed, missed, sitting out sudden death or eliminated: nothing to do.
-  if not exists (select 1 from teams where id = p_team_id and in_game and status = 'waiting') then return; end if;
+  -- Team already buzzed, missed, is sitting out sudden death or is eliminated: nothing to do.
+  if not exists (select 1 from teams where id = me.team_id and in_game and status = 'waiting') then return; end if;
 
   if s.active_team is null then
-    update teams set status = 'answering' where id = p_team_id;
+    update teams set status = 'answering' where id = me.team_id;
     update game_session
-       set buzzer_order = s.buzzer_order || p_team_id, active_team = p_team_id,
+       set buzzer_order = s.buzzer_order || me.team_id, buzz_callsigns = s.buzz_callsigns || me.callsign,
+           active_team = me.team_id,
            answer_deadline = now() + make_interval(secs => quiz_seconds('answer')), updated_at = now()
      where id = 1;
   else
-    update teams set status = 'buzzed' where id = p_team_id;
-    update game_session set buzzer_order = s.buzzer_order || p_team_id, updated_at = now() where id = 1;
+    update teams set status = 'buzzed' where id = me.team_id;
+    update game_session
+       set buzzer_order = s.buzzer_order || me.team_id, buzz_callsigns = s.buzz_callsigns || me.callsign,
+           updated_at = now()
+     where id = 1;
   end if;
 end $$;
 
--- Marks the answer automatically. Returns whether it was right.
-create or replace function submit_answer(p_team_id bigint, p_code text, p_answer text) returns boolean
+-- Any player on the team with the turn can answer. Marks it automatically and returns whether it was right.
+create or replace function submit_answer(p_player_id bigint, p_token uuid, p_answer text) returns boolean
 language plpgsql security definer set search_path = public as $$
-declare s game_session; given text := left(trim(coalesce(p_answer, '')), 500); ok boolean;
+declare me players := assert_player(p_player_id, p_token); s game_session;
+  given text := left(trim(coalesce(p_answer, '')), 500); ok boolean;
 begin
-  perform assert_team(p_team_id, p_code);
   select * into s from game_session where id = 1 for update;
-  if s.phase <> 'question' or s.active_team is distinct from p_team_id then
+  if s.phase <> 'question' or s.active_team is distinct from me.team_id then
     raise exception 'It is not your turn to answer';
   end if;
   if given = '' then raise exception 'Type an answer first'; end if;
   if now() > s.answer_deadline then
-    perform _fail(p_team_id, null);
+    perform _fail(me.team_id, null, me.callsign);
     return false;
   end if;
 
   ok := answer_matches(given, (select answer from questions where id = s.current_question_id));
-  insert into answers (team_id, question_id, answer_text, correct) values (p_team_id, s.current_question_id, given, ok);
+  insert into answers (team_id, callsign, question_id, answer_text, correct)
+    values (me.team_id, me.callsign, s.current_question_id, given, ok);
   if ok then
-    update teams set score = score + 10, round_score = round_score + 10 where id = p_team_id;
-    update game_session set last_team = p_team_id, last_answer = given, last_correct = true where id = 1;
-    perform _reveal(p_team_id);
+    update teams set score = score + 10, round_score = round_score + 10 where id = me.team_id;
+    update game_session set last_team = me.team_id, last_callsign = me.callsign, last_answer = given, last_correct = true
+     where id = 1;
+    perform _reveal(me.team_id);
   else
-    perform _fail(p_team_id, given);
+    perform _fail(me.team_id, given, me.callsign);
   end if;
   return ok;
 end $$;
@@ -459,8 +492,8 @@ begin
   update game_session
      set phase = 'lobby', round = 1, question_number = 0, q_cursor = 0, sudden_death = '{}',
          current_question_id = null, question_text = null, active_team = null, buzzer_order = '{}',
-         failed_teams = '{}', buzz_deadline = null, answer_deadline = null, next_at = null,
-         revealed_answer = null, last_team = null, last_answer = null, last_correct = null,
+         buzz_callsigns = '{}', failed_teams = '{}', buzz_deadline = null, answer_deadline = null,
+         next_at = null, revealed_answer = null, last_team = null, last_callsign = null, last_answer = null, last_correct = null,
          eliminated_team = null, winner = null, updated_at = now()
    where id = 1;
 end $$;
@@ -470,6 +503,7 @@ end $$;
 alter table admins       enable row level security;
 alter table teams        enable row level security;
 alter table team_codes   enable row level security;
+alter table players      enable row level security;
 alter table questions    enable row level security;
 alter table game_session enable row level security;
 alter table answers      enable row level security;
@@ -480,6 +514,8 @@ create policy "admins see themselves" on admins for select using (user_id = auth
 create policy "anyone reads teams"      on teams for select using (true);
 create policy "admins manage teams"     on teams for all using (is_admin()) with check (is_admin());
 create policy "admins manage codes"     on team_codes for all using (is_admin()) with check (is_admin());
+create policy "anyone reads players"    on players for select using (true);
+create policy "admins remove players"   on players for delete using (is_admin());
 create policy "admins manage questions" on questions for all using (is_admin()) with check (is_admin());
 create policy "anyone reads the game"   on game_session for select using (true);
 create policy "admins read answers"     on answers for select using (is_admin());
@@ -490,13 +526,15 @@ create policy "admins read answers"     on answers for select using (is_admin())
 grant usage on schema public to anon, authenticated;
 grant select on teams, game_session to anon, authenticated;
 grant select on admins to authenticated;
+grant select (id, team_id, callsign, joined_at) on players to anon, authenticated;  -- never the token
+grant delete on players to authenticated;
 grant select, insert, update, delete on teams, team_codes, questions to authenticated;
 grant select on answers to authenticated;
 grant usage, select on all sequences in schema public to authenticated;
 
 revoke execute on all functions in schema public from public, anon, authenticated;
 grant execute on function is_admin() to anon, authenticated;
-grant execute on function join_team(text), buzz(bigint, text), submit_answer(bigint, text, text), tick()
+grant execute on function join_team(text, text, uuid), buzz(bigint, uuid), submit_answer(bigint, uuid, text), tick()
   to anon, authenticated;
 grant execute on function start_game(), start_next_round(), continue_game(), skip_question(),
   set_questions_per_round(int), adjust_score(bigint, int), create_team(text, text), reset_game()
@@ -506,8 +544,9 @@ grant execute on function start_game(), start_next_round(), continue_game(), ski
 
 alter table game_session replica identity full;
 alter table teams        replica identity full;
+alter table players      replica identity full;
 do $$ begin
-  alter publication supabase_realtime add table game_session, teams, answers;
+  alter publication supabase_realtime add table game_session, teams, players, answers;
 exception when duplicate_object then null;
 end $$;
 

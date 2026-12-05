@@ -61,7 +61,7 @@ export default function TeamView() {
   const call = async (fn: string, args: Record<string, unknown>) => {
     setBusy(true);
     setActionError("");
-    const { error } = await supabase.rpc(fn, { p_team_id: team.id, p_code: pass.code, ...args });
+    const { error } = await supabase.rpc(fn, { p_player_id: pass.playerId, p_token: pass.token, ...args });
     setBusy(false);
     if (error) setActionError(error.message);
     return !error;
@@ -77,11 +77,13 @@ export default function TeamView() {
     if (answer.trim()) await call("submit_answer", { p_answer: answer });
   };
 
+  const buzzedBy = buzzPos >= 0 ? session.buzz_callsigns[buzzPos] : null;
+  const byMe = buzzedBy === pass.callsign;
   const buzzHint =
     team.status === "answering"
       ? "Your turn. Type your answer below."
       : team.status === "buzzed"
-        ? `You buzzed ${ord(buzzPos)}. You're up if the teams ahead miss.`
+        ? `${byMe ? "You" : buzzedBy} buzzed ${ord(buzzPos)} for your team. You're up if the teams ahead miss.`
         : team.status === "failed"
           ? "You've had your go on this one."
           : team.status === "safe"
@@ -94,9 +96,10 @@ export default function TeamView() {
     <main className="mx-auto max-w-6xl px-4 pb-16 sm:px-6">
       <header className="flex items-center justify-between gap-4 py-4">
         <div className="flex min-w-0 items-center gap-3">
-          <Logo className="h-8 shrink-0" />
+          <Logo className="h-6 shrink-0 sm:h-8" />
           <div className="min-w-0">
-            <p className="truncate text-xl font-bold font-display">{team.name}</p>
+            <p className="line-clamp-2 text-lg leading-tight font-bold font-display break-words sm:text-xl">{team.name}</p>
+            <p className="truncate text-xs text-bulb">{pass.callsign}</p>
             <LiveDot />
           </div>
         </div>
@@ -113,7 +116,7 @@ export default function TeamView() {
         </div>
       </header>
 
-      <div className="grid gap-6 lg:grid-cols-[1fr_22rem]">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_22rem]">
         <div className="space-y-6">
           {spectator && session.phase !== "finished" && (
             <p className="rounded-2xl border border-bad/40 bg-bad/10 px-5 py-3 text-bad" role="status">
@@ -187,8 +190,13 @@ export default function TeamView() {
 
           {myTurn && (
             <form onSubmit={submit} className="panel turn-glow space-y-3 p-5">
-              <label htmlFor="answer" className="font-semibold">
-                Your answer
+              <label htmlFor="answer" className="block font-semibold">
+                Your team's answer
+                {buzzedBy && (
+                  <span className="block text-sm font-normal text-haze">
+                    {byMe ? "You" : buzzedBy} buzzed first. Anyone on your team can type it.
+                  </span>
+                )}
               </label>
               <input
                 id="answer"

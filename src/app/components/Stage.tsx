@@ -116,7 +116,8 @@ export function PhaseHeadline({ session, teams, myTeamId }: { session: GameSessi
 /** What happened to the last answer, while the question is still in play or just revealed. */
 export function LastResult({ session, teams, myTeamId }: { session: GameSession; teams: Team[]; myTeamId?: number }) {
   if (session.last_team === null || (session.phase !== "question" && session.phase !== "reveal")) return null;
-  const who = you(teams, session.last_team, myTeamId);
+  const team = you(teams, session.last_team, myTeamId);
+  const who = session.last_callsign ? `${team} (${session.last_callsign})` : team;
   const text = session.last_correct
     ? `${who} got it with "${session.last_answer}". +10`
     : session.last_answer === null

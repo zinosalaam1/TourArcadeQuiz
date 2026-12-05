@@ -14,6 +14,12 @@ export interface Team {
   eliminated_in: number | null;
 }
 
+export interface Player {
+  id: number;
+  team_id: number;
+  callsign: string;
+}
+
 export type Phase = "lobby" | "question" | "reveal" | "round_over" | "no_questions" | "finished";
 
 /** Mirrors the single row of the game_session table. */
@@ -27,12 +33,14 @@ export interface GameSession {
   question_text: string | null;
   active_team: number | null;
   buzzer_order: number[];
+  buzz_callsigns: string[];
   failed_teams: number[];
   buzz_deadline: string | null;
   answer_deadline: string | null;
   next_at: string | null;
   revealed_answer: string | null;
   last_team: number | null;
+  last_callsign: string | null;
   last_answer: string | null;
   last_correct: boolean | null;
   eliminated_team: number | null;
@@ -53,6 +61,7 @@ export const RULES = [
 
 interface GameContextType {
   teams: Team[];
+  players: Player[];
   session: GameSession | null;
   loading: boolean;
   error: string | null;
@@ -64,6 +73,7 @@ const GameContext = createContext<GameContextType | undefined>(undefined);
 
 export function GameProvider({ children }: { children: React.ReactNode }) {
   const [teams, setTeams] = useState<Team[]>([]);
+  const [players, setPlayers] = useState<Player[]>([]);
   const [session, setSession] = useState<GameSession | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -78,6 +88,12 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     setTeams(data as Team[]);
   }, []);
 
+  const loadPlayers = useCallback(async () => {
+    const { data, error } = await supabase.from("players").select("id, team_id, callsign").order("id");
+    if (error) return setError(error.message);
+    setPlayers(data as Player[]);
+  }, []);
+
   const loadSession = useCallback(async () => {
     const { data, error } = await supabase.from("game_session").select("*").eq("id", 1).maybeSingle();
     if (error) return setError(error.message);
@@ -88,9 +104,9 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const reload = useCallback(async () => {
-    await Promise.all([loadTeams(), loadSession()]);
+    await Promise.all([loadTeams(), loadPlayers(), loadSession()]);
     setLoading(false);
-  }, [loadTeams, loadSession]);
+  }, [loadTeams, loadPlayers, loadSession]);
 
   useEffect(() => {
     reload();
@@ -101,6 +117,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
       })
       // Teams change rarely and the list is small, so refetching keeps the order and avoids drift.
       .on("postgres_changes", { event: "*", schema: "public", table: "teams" }, () => loadTeams())
+      .on("postgres_changes", { event: "*", schema: "public", table: "players" }, () => loadPlayers())
       .subscribe((status) => {
         setLive(status === "SUBSCRIBED");
         if (status === "SUBSCRIBED") reload(); // catch up on anything missed while disconnected
@@ -108,7 +125,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     return () => {
       supabase.removeChannel(channel);
     };
-  }, [reload, loadTeams]);
+  }, [reload, loadTeams, loadPlayers]);
 
   // The server only moves on when asked: every open screen asks once a deadline passes.
   // tick() checks the server clock, so early or repeated calls do nothing.
@@ -122,7 +139,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
   }, [deadline]);
 
   return (
-    <GameContext.Provider value={{ teams, session, loading, error, live, reload }}>{children}</GameContext.Provider>
+    <GameContext.Provider value={{ teams, players, session, loading, error, live, reload }}>{children}</GameContext.Provider>
   );
 }
 

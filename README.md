@@ -29,7 +29,7 @@ Add `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` under **Settings → Enviro
 ## Running a game
 
 1. Sign in at `/quizmaster`. Under **Teams**, add each team and give it the code shown.
-2. Teams open the site on their phones, tap **Join game** and type their code. The control room counts who has joined.
+2. Players open the site on their phones, tap **Join game**, type their team's code and pick a callsign. Callsigns are unique across the whole game (ignoring capitals), and several players can join the same team. The same phone can rejoin with its callsign; anyone else trying it is told it's taken. The control room counts teams that have joined, and you can remove a player under **Teams** to free their callsign.
 3. Once at least 4 teams have joined, click **Start the quiz**. From there it runs by itself:
    - Each question appears on every phone. Teams race to tap the buzzer.
    - The fastest team types its answer, which is checked automatically: **+10** right, **-5** wrong or out of time (20 seconds). A miss passes the turn to the next team that buzzed.
@@ -46,7 +46,7 @@ Questions are asked in order through the whole game, so plan on about `questions
 ## How the data is protected
 
 - Teams and the public can read team names, scores and the live game state. They can't read questions, answers or other teams' codes.
-- Each team's code is its key: buzzing and sending answers both check it on the server.
+- A team's code is only needed to join. Each phone then gets its own secret key for buzzing and answering, checked on the server. Callsigns are public; keys are never readable.
 - Everything that changes the game requires a signed-in account listed in `admins`.
 - The game rules (marking, points, buzz order, deadlines, elimination) run in the database on the server clock, so a modified browser can't cheat them. Open screens only ask the server to move on once a deadline has passed.
 

@@ -20,7 +20,7 @@ interface ScoreboardProps {
 }
 
 export default function Scoreboard({ myTeamId, onAdjust, step = 5 }: ScoreboardProps) {
-  const { teams, session } = useGame();
+  const { teams, players, session } = useGame();
   const lobby = !session || session.phase === "lobby";
   const alive = (t: Team) => (lobby ? true : t.in_game && t.status !== "out");
   // Still playing first, by this round's score; then the eliminated, latest out first.
@@ -41,6 +41,7 @@ export default function Scoreboard({ myTeamId, onAdjust, step = 5 }: ScoreboardP
     <ol className="space-y-2" aria-label="Scoreboard">
       {ranked.map((team, i) => {
         const turn = session?.active_team === team.id;
+        const callsigns = players.filter((p) => p.team_id === team.id).map((p) => p.callsign);
         const mine = team.id === myTeamId;
         const out = !alive(team);
         const winner = session?.winner === team.id;
@@ -60,7 +61,7 @@ export default function Scoreboard({ myTeamId, onAdjust, step = 5 }: ScoreboardP
             layout
             key={team.id}
             transition={{ type: "spring", stiffness: 500, damping: 40 }}
-            className={`flex items-center gap-3 rounded-2xl border px-4 py-3 ${
+            className={`flex items-center gap-2 rounded-2xl border px-3 py-3 sm:gap-3 sm:px-4 ${
               turn || winner ? "turn-glow border-bulb bg-panel-raised" : "border-line bg-panel/70"
             } ${out ? "opacity-45" : ""}`}
           >
@@ -68,7 +69,7 @@ export default function Scoreboard({ myTeamId, onAdjust, step = 5 }: ScoreboardP
               {winner ? <Crown className="h-5 w-5 text-bulb" aria-hidden /> : out ? "×" : i + 1}
             </span>
             <div className="min-w-0 flex-1">
-              <p className={`truncate font-semibold ${out ? "line-through decoration-1" : ""}`}>
+              <p className={`break-words font-semibold leading-tight ${out ? "line-through decoration-1" : ""}`}>
                 {team.name}
                 {mine && <span className="ml-2 rounded-full bg-chalk/10 px-2 py-0.5 text-xs text-haze">You</span>}
               </p>
@@ -85,6 +86,7 @@ export default function Scoreboard({ myTeamId, onAdjust, step = 5 }: ScoreboardP
               >
                 {status}
               </p>
+              {callsigns.length > 0 && <p className="break-words text-[11px] text-haze">{callsigns.join(" · ")}</p>}
             </div>
             {onAdjust && !out && !lobby && (
               <div className="flex gap-1">
@@ -105,7 +107,7 @@ export default function Scoreboard({ myTeamId, onAdjust, step = 5 }: ScoreboardP
               </div>
             )}
             {!lobby && (
-              <span className="w-16 text-right">
+              <span className="w-14 shrink-0 text-right sm:w-16">
                 <span className={`score block text-3xl ${turn ? "text-bulb" : ""}`} aria-label="Score this round">
                   {team.round_score}
                 </span>

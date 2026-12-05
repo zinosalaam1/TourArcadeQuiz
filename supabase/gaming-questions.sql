@@ -1,6 +1,13 @@
 -- Replaces every question with the gaming set. Teams, codes and quiz master logins are kept.
 -- Run in Supabase: SQL Editor -> New query -> paste all -> Run. Do it while the game is in the lobby
 -- (or click Reset game afterwards), because the game walks the questions in order.
+do $$ begin
+  if exists (select 1 from information_schema.columns
+             where table_schema = 'public' and table_name = 'questions' and column_name = 'round') then
+    raise exception 'This database still has the old quiz. Run supabase/schema.sql instead: it sets up the new game and already includes these questions.';
+  end if;
+end $$;
+
 delete from answers where true;
 delete from questions where true;
 insert into questions (position, question, answer) values

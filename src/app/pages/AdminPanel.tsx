@@ -13,6 +13,7 @@ interface Answer {
   id: number;
   team_id: number;
   answer_text: string;
+  callsign: string | null;
   correct: boolean;
 }
 
@@ -53,7 +54,7 @@ export default function AdminPanel() {
     if (!questionId) return setAnswers([]);
     const { data } = await supabase
       .from("answers")
-      .select("id, team_id, answer_text, correct")
+      .select("id, team_id, callsign, answer_text, correct")
       .eq("question_id", questionId)
       .order("created_at", { ascending: false });
     setAnswers(data ?? []);
@@ -144,7 +145,7 @@ export default function AdminPanel() {
         </TabsList>
 
         <TabsContent value="game">
-          <div className="grid gap-6 xl:grid-cols-[1fr_24rem]">
+          <div className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1fr)_24rem]">
             <div className="space-y-6">
               {session.phase === "lobby" ? (
                 <section className="panel space-y-6 p-6 sm:p-8" aria-label="Lobby">
@@ -239,7 +240,10 @@ export default function AdminPanel() {
                         <p className="text-haze">
                           Buzz order:{" "}
                           {session.buzzer_order
-                            .map((id) => `${teamName(teams, id)}${session.failed_teams.includes(id) ? " (missed)" : ""}`)
+                            .map(
+                              (id, i) =>
+                                `${teamName(teams, id)} (${session.buzz_callsigns[i]})${session.failed_teams.includes(id) ? " missed" : ""}`,
+                            )
                             .join(", ")}
                         </p>
                       )}
@@ -282,14 +286,17 @@ export default function AdminPanel() {
                   ) : (
                     <ul className="space-y-2">
                       {answers.map((a) => (
-                        <li key={a.id} className="flex items-center gap-3 rounded-xl bg-stage-deep px-4 py-2">
+                        <li key={a.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl bg-stage-deep px-4 py-2">
                           {a.correct ? (
                             <Check className="h-4 w-4 shrink-0 text-good" aria-label="Correct" />
                           ) : (
                             <X className="h-4 w-4 shrink-0 text-bad" aria-label="Wrong" />
                           )}
-                          <span className="shrink-0 text-sm text-haze">{teamName(teams, a.team_id)}</span>
-                          <span className="min-w-0 flex-1 break-words font-semibold">{a.answer_text}</span>
+                          <span className="shrink-0 text-sm text-haze">
+                            {teamName(teams, a.team_id)}
+                            {a.callsign && ` (${a.callsign})`}
+                          </span>
+                          <span className="min-w-0 basis-full break-words font-semibold sm:basis-0 sm:flex-1">{a.answer_text}</span>
                         </li>
                       ))}
                     </ul>

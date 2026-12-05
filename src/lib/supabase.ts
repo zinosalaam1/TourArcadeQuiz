@@ -17,11 +17,13 @@ export async function must<T>(call: PromiseLike<{ data: T; error: { message: str
   return data;
 }
 
-/** Saved on the team's device after joining. The code is the team's key for buzzing and answering. */
+/** Saved on the player's device after joining. The token is the player's key for buzzing and answering. */
 export interface TeamPass {
-  id: number;
+  id: number; // team
   name: string;
-  code: string;
+  playerId: number;
+  callsign: string;
+  token: string;
 }
 
 const PASS_KEY = "tourarcade.team";
@@ -29,7 +31,8 @@ const PASS_KEY = "tourarcade.team";
 export const teamPass = {
   get(): TeamPass | null {
     try {
-      return JSON.parse(localStorage.getItem(PASS_KEY) || "null");
+      const pass = JSON.parse(localStorage.getItem(PASS_KEY) || "null");
+      return pass?.token ? pass : null; // passes from before callsigns must join again
     } catch {
       return null;
     }

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { Copy, Trash2 } from "lucide-react";
+import { Copy, Trash2, X } from "lucide-react";
 import { useGame } from "../contexts/GameContext";
 import { must, supabase } from "../../lib/supabase";
 
@@ -12,7 +12,7 @@ function newCode() {
 }
 
 export default function TeamManager() {
-  const { teams } = useGame();
+  const { teams, players } = useGame();
   const [codes, setCodes] = useState<Record<number, string>>({});
   const [name, setName] = useState("");
   const [code, setCode] = useState(newCode);
@@ -46,6 +46,12 @@ export default function TeamManager() {
   const remove = async (id: number, teamName: string) => {
     if (!confirm(`Remove ${teamName}? Their score and answers are deleted.`)) return;
     const { error } = await supabase.from("teams").delete().eq("id", id);
+    if (error) setError(error.message);
+  };
+
+  const kick = async (id: number, callsign: string) => {
+    if (!confirm(`Remove ${callsign}? Their callsign becomes free and they'll need to join again.`)) return;
+    const { error } = await supabase.from("players").delete().eq("id", id);
     if (error) setError(error.message);
   };
 
@@ -96,22 +102,42 @@ export default function TeamManager() {
       ) : (
         <ul className="divide-y divide-line overflow-hidden rounded-2xl border border-line">
           {teams.map((t) => (
-            <li key={t.id} className="flex items-center gap-4 bg-panel/50 px-4 py-3">
-              <span className="min-w-0 flex-1 truncate font-semibold">{t.name}</span>
-              <span className={`text-xs ${t.joined_at ? "text-good" : "text-haze"}`}>
-                {t.joined_at ? "Joined" : "Not joined"}
-              </span>
-              <span className="score tracking-widest text-bulb">{codes[t.id] ?? "…"}</span>
-              <button className="btn btn-text h-8 p-1" onClick={() => copy(t.id)} aria-label={`Copy ${t.name}'s code`}>
-                {copied === t.id ? <span className="text-xs text-good">Copied</span> : <Copy className="h-4 w-4" />}
-              </button>
-              <button
-                className="btn btn-text h-8 p-1 hover:text-bad"
-                onClick={() => remove(t.id, t.name)}
-                aria-label={`Remove ${t.name}`}
-              >
-                <Trash2 className="h-4 w-4" />
-              </button>
+            <li key={t.id} className="space-y-2 bg-panel/50 px-4 py-3">
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+                <span className="min-w-0 flex-1 basis-40 truncate font-semibold">{t.name}</span>
+                <span className={`text-xs ${t.joined_at ? "text-good" : "text-haze"}`}>
+                  {t.joined_at ? "Joined" : "Not joined"}
+                </span>
+                <span className="score tracking-widest text-bulb">{codes[t.id] ?? "…"}</span>
+                <button className="btn btn-text h-8 p-1" onClick={() => copy(t.id)} aria-label={`Copy ${t.name}'s code`}>
+                  {copied === t.id ? <span className="text-xs text-good">Copied</span> : <Copy className="h-4 w-4" />}
+                </button>
+                <button
+                  className="btn btn-text h-8 p-1 hover:text-bad"
+                  onClick={() => remove(t.id, t.name)}
+                  aria-label={`Remove ${t.name}`}
+                >
+                  <Trash2 className="h-4 w-4" />
+                </button>
+              </div>
+              {players.some((p) => p.team_id === t.id) && (
+                <ul className="flex flex-wrap gap-2" aria-label={`${t.name} players`}>
+                  {players
+                    .filter((p) => p.team_id === t.id)
+                    .map((p) => (
+                      <li key={p.id} className="flex items-center gap-1 rounded-full bg-stage-deep py-1 pl-3 pr-1 text-sm">
+                        {p.callsign}
+                        <button
+                          className="rounded-full p-1 text-haze hover:text-bad"
+                          onClick={() => kick(p.id, p.callsign)}
+                          aria-label={`Remove ${p.callsign}`}
+                        >
+                          <X className="h-3.5 w-3.5" />
+                        </button>
+                      </li>
+                    ))}
+                </ul>
+              )}
             </li>
           ))}
         </ul>
