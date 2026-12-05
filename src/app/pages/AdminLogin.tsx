@@ -16,7 +16,7 @@ export default function AdminLogin() {
     setBusy(true);
     setError("");
     // Names the project so a wrong VITE_SUPABASE_URL is obvious; the URL is public in the bundle anyway.
-    const project = new URL(import.meta.env.VITE_SUPABASE_URL).host;
+    const project = new URL(String(import.meta.env.VITE_SUPABASE_URL).trim()).host;
     const { error } = await supabase.auth.signInWithPassword({ email: email.trim(), password });
     if (error) {
       setBusy(false);

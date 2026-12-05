@@ -1,7 +1,9 @@
 import { createClient } from "@supabase/supabase-js";
 
-const url = import.meta.env.VITE_SUPABASE_URL as string | undefined;
-const anonKey = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined;
+// Trimmed and unquoted: a key pasted into Vercel with a stray newline or quotes breaks every fetch.
+const clean = (v: string | undefined) => v?.trim().replace(/^["']|["']$/g, "") || undefined;
+const url = clean(import.meta.env.VITE_SUPABASE_URL);
+const anonKey = clean(import.meta.env.VITE_SUPABASE_ANON_KEY);
 
 export const isConfigured = Boolean(url && anonKey);
 
