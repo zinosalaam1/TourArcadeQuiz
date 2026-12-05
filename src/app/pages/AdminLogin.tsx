@@ -15,16 +15,26 @@ export default function AdminLogin() {
     e.preventDefault();
     setBusy(true);
     setError("");
+    // Names the project so a wrong VITE_SUPABASE_URL is obvious; the URL is public in the bundle anyway.
+    const project = new URL(import.meta.env.VITE_SUPABASE_URL).host;
     const { error } = await supabase.auth.signInWithPassword({ email: email.trim(), password });
     if (error) {
       setBusy(false);
-      return setError("That email and password don't match a quiz master account.");
+      return setError(
+        error.message === "Invalid login credentials"
+          ? `That email and password don't match an account in ${project}.`
+          : `Sign-in failed: ${error.message} (${project})`,
+      );
     }
-    const { data: isAdmin } = await supabase.rpc("is_admin");
+    const { data: isAdmin, error: adminError } = await supabase.rpc("is_admin");
     setBusy(false);
     if (!isAdmin) {
       await supabase.auth.signOut();
-      return setError("You're signed in, but this account isn't a quiz master yet. Add it to the admins table.");
+      return setError(
+        adminError
+          ? `Signed in, but the quiz check failed: ${adminError.message}. Run supabase/schema.sql in ${project}.`
+          : `Signed in, but this account isn't in the admins table of ${project}.`,
+      );
     }
     navigate("/admin");
   };
