@@ -4,9 +4,57 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="theme-color" content="#1b1740" />
-    <title>Tour Arcade Quiz</title>
+
+    <title>Quiz Showdown by Tour Arcade | Live Gaming Trivia Buzzer Game</title>
+    <meta
+      name="description"
+      content="Quiz Showdown is Tour Arcade's live gaming trivia night. Teams play from their phones, race to hit the buzzer, and one team is knocked out every round until a champion is crowned."
+    />
+    <!-- Only the home page is indexed; routes.tsx switches this to noindex on game pages. -->
+    <meta name="robots" content="index, follow" />
+    <link rel="canonical" href="https://quiz.tourarcade.xyz/" />
+
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="icon" href="/favicon-32.png" sizes="32x32" type="image/png" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Tour Arcade" />
+    <meta property="og:url" content="https://quiz.tourarcade.xyz/" />
+    <meta property="og:title" content="Quiz Showdown by Tour Arcade" />
+    <meta
+      property="og:description"
+      content="Live gaming trivia. Fastest finger buzzes in. One team gets knocked out every round."
+    />
+    <meta property="og:image" content="https://quiz.tourarcade.xyz/og-image.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="Quiz Showdown by Tour Arcade, with a big red buzzer" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Quiz Showdown by Tour Arcade" />
+    <meta
+      name="twitter:description"
+      content="Live gaming trivia. Fastest finger buzzes in. One team gets knocked out every round."
+    />
+    <meta name="twitter:image" content="https://quiz.tourarcade.xyz/og-image.png" />
+
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "WebApplication",
+        "name": "Quiz Showdown",
+        "alternateName": "Tour Arcade Quiz",
+        "url": "https://quiz.tourarcade.xyz/",
+        "description": "A live gaming trivia buzzer game. Teams play from their phones and one team is knocked out every round.",
+        "applicationCategory": "GameApplication",
+        "operatingSystem": "Any",
+        "browserRequirements": "Requires a modern web browser",
+        "publisher": { "@type": "Organization", "name": "Tour Arcade", "url": "https://tourarcade.xyz/" }
+      }
+    </script>
   </head>
   <body>
+    <noscript>Quiz Showdown by Tour Arcade is a live gaming trivia buzzer game. Turn on JavaScript to play.</noscript>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

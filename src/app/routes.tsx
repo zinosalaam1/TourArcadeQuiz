@@ -14,3 +14,10 @@ export const router = createBrowserRouter([
   { path: "/team", Component: TeamView },
   { path: "*", element: <Navigate to="/" replace /> },
 ]);
+
+// Only the home page belongs in search results. Set in the page rather than robots.txt,
+// which anyone can read and would reveal the quiz master's sign-in address.
+const robots = (path: string) =>
+  document.querySelector('meta[name="robots"]')?.setAttribute("content", path === "/" ? "index, follow" : "noindex, nofollow");
+robots(router.state.location.pathname);
+router.subscribe((state) => robots(state.location.pathname));
