@@ -1,0 +1,244 @@
+/* Tour Arcade: a game-show stage at night.
+   Indigo stage, violet panels, marquee-bulb yellow marks whose turn it is. */
+
+:root {
+  --stage: #1b1740;
+  --stage-deep: #130f30;
+  --panel: #262158;
+  --panel-raised: #302a6b;
+  --line: #3e377f;
+  --chalk: #f3f0ff;
+  --haze: #aaa3d9;
+  --bulb: #ffc83d;
+  --bulb-glow: rgba(255, 200, 61, 0.35);
+  --good: #3ddc97;
+  --bad: #ff5d73;
+
+  /* Tokens the shared UI components read. */
+  --font-size: 16px;
+  --background: var(--stage);
+  --foreground: var(--chalk);
+  --card: var(--panel);
+  --card-foreground: var(--chalk);
+  --popover: var(--panel-raised);
+  --popover-foreground: var(--chalk);
+  --primary: var(--bulb);
+  --primary-foreground: var(--stage-deep);
+  --secondary: var(--panel-raised);
+  --secondary-foreground: var(--chalk);
+  --muted: var(--panel);
+  --muted-foreground: var(--haze);
+  --accent: var(--panel-raised);
+  --accent-foreground: var(--chalk);
+  --destructive: var(--bad);
+  --destructive-foreground: var(--stage-deep);
+  --border: var(--line);
+  --input: var(--line);
+  --input-background: var(--stage-deep);
+  --switch-background: var(--line);
+  --ring: var(--bulb);
+  --radius: 0.75rem;
+  --font-weight-medium: 600;
+  --font-weight-normal: 400;
+}
+
+@theme inline {
+  --color-stage: var(--stage);
+  --color-stage-deep: var(--stage-deep);
+  --color-panel: var(--panel);
+  --color-panel-raised: var(--panel-raised);
+  --color-line: var(--line);
+  --color-chalk: var(--chalk);
+  --color-haze: var(--haze);
+  --color-bulb: var(--bulb);
+  --color-good: var(--good);
+  --color-bad: var(--bad);
+  --font-display: 'Bricolage Grotesque', ui-sans-serif, system-ui, sans-serif;
+  --font-sans: 'Instrument Sans', ui-sans-serif, system-ui, sans-serif;
+
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-input-background: var(--input-background);
+  --color-switch-background: var(--switch-background);
+  --color-ring: var(--ring);
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  html {
+    font-size: var(--font-size);
+    color-scheme: dark;
+  }
+  body {
+    @apply bg-background text-foreground font-sans antialiased;
+    min-height: 100dvh;
+    /* Stage lighting: one warm spot from above, falling into deep indigo. */
+    background:
+      radial-gradient(ellipse 80% 45% at 50% -10%, rgba(255, 200, 61, 0.10), transparent 70%),
+      linear-gradient(var(--stage), var(--stage-deep));
+    background-attachment: fixed;
+  }
+  h1, h2, h3 {
+    font-family: var(--font-display);
+    line-height: 1.1;
+    letter-spacing: -0.01em;
+  }
+  :focus-visible {
+    outline: 3px solid var(--bulb);
+    outline-offset: 2px;
+  }
+}
+
+@layer components {
+  .panel {
+    background: color-mix(in srgb, var(--panel) 88%, transparent);
+    border: 1px solid var(--line);
+    border-radius: 1.25rem;
+  }
+  .field {
+    width: 100%;
+    background: var(--stage-deep);
+    border: 1px solid var(--line);
+    border-radius: 0.75rem;
+    padding: 0.75rem 1rem;
+    color: var(--chalk);
+  }
+  .field::placeholder { color: color-mix(in srgb, var(--haze) 60%, transparent); }
+  .field:focus { border-color: var(--bulb); outline: none; box-shadow: 0 0 0 3px var(--bulb-glow); }
+
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    border-radius: 0.75rem;
+    padding: 0.625rem 1.125rem;
+    font-weight: 600;
+    transition: background-color 120ms, transform 80ms, box-shadow 120ms;
+    cursor: pointer;
+  }
+  .btn:active:not(:disabled) { transform: translateY(1px); }
+  .btn:disabled { opacity: 0.4; cursor: not-allowed; }
+  .btn-bulb { background: var(--bulb); color: var(--stage-deep); box-shadow: 0 0 0 0 var(--bulb-glow); }
+  .btn-bulb:hover:not(:disabled) { box-shadow: 0 0 24px var(--bulb-glow); }
+  .btn-quiet { background: var(--panel-raised); color: var(--chalk); border: 1px solid var(--line); }
+  .btn-quiet:hover:not(:disabled) { background: color-mix(in srgb, var(--panel-raised) 80%, white 8%); }
+  .btn-good { background: var(--good); color: var(--stage-deep); }
+  .btn-bad { background: var(--bad); color: var(--stage-deep); }
+  .btn-text { color: var(--haze); padding-inline: 0.5rem; }
+  .btn-text:hover { color: var(--chalk); }
+
+  .score { font-family: var(--font-display); font-variant-numeric: tabular-nums; font-weight: 800; }
+
+  /* Marquee bulbs: the row of lights along a stage sign. */
+  .marquee {
+    height: 10px;
+    background-image: radial-gradient(circle, var(--bulb) 0 3px, transparent 3.5px);
+    background-size: 22px 10px;
+    filter: drop-shadow(0 0 4px var(--bulb-glow));
+  }
+
+  /* The buzzer: a real arcade button, pressed down when used. */
+  /* Skins set four colours: highlight, face, rim and the base underneath. */
+  .buzzer {
+    --skin-hi: #ff8a99; --skin: var(--bad); --skin-lo: #c93049; --skin-base: #8c1f33;
+    position: relative;
+    width: min(68vw, 15rem);
+    aspect-ratio: 1;
+    border-radius: 9999px;
+    background: radial-gradient(circle at 50% 35%, var(--skin-hi), var(--skin) 55%, var(--skin-lo));
+    box-shadow:
+      0 14px 0 var(--skin-base),
+      0 22px 40px rgba(0, 0, 0, 0.5),
+      inset 0 -6px 16px rgba(0, 0, 0, 0.25);
+    color: white;
+    font-family: var(--font-display);
+    font-weight: 800;
+    font-size: 2rem;
+    transition: transform 70ms, box-shadow 70ms;
+  }
+  .buzzer:active:not(:disabled) {
+    transform: translateY(12px);
+    box-shadow: 0 2px 0 var(--skin-base), 0 6px 16px rgba(0, 0, 0, 0.5), inset 0 -4px 10px rgba(0, 0, 0, 0.3);
+  }
+  .skin-classic { --skin-hi: #ff8a99; --skin: var(--bad); --skin-lo: #c93049; --skin-base: #8c1f33; }
+  .skin-neon   { --skin-hi: #b5fbff; --skin: #22d3ee; --skin-lo: #0e7490; --skin-base: #164e63; text-shadow: 0 0 12px #fff; }
+  .skin-gold   { --skin-hi: #fff1b8; --skin: #ffc83d; --skin-lo: #c98a00; --skin-base: #7a5200; color: #3b2a00; }
+  .skin-toxic  { --skin-hi: #d9ff9e; --skin: #84cc16; --skin-lo: #3f6212; --skin-base: #1a2e05; }
+  .skin-galaxy { --skin-hi: #f0abfc; --skin: #7c3aed; --skin-lo: #312e81; --skin-base: #1e1b4b;
+    background-image: radial-gradient(circle at 30% 30%, #fff 0 1px, transparent 2px),
+      radial-gradient(circle at 70% 60%, #fff 0 1px, transparent 2px),
+      radial-gradient(circle at 50% 35%, var(--skin-hi), var(--skin) 55%, var(--skin-lo)); }
+  /* Each skin's own reaction to a press. */
+  .buzzer.hit::after {
+    content: ""; position: absolute; inset: -6px; border-radius: inherit; border: 4px solid var(--skin-hi);
+    animation: buzz-ring 500ms ease-out forwards; pointer-events: none;
+  }
+  .buzzer.hit.skin-neon { animation: buzz-flash 450ms; }
+  .buzzer.hit.skin-gold { animation: buzz-spin 600ms ease-out; }
+  .buzzer.hit.skin-toxic { animation: buzz-wobble 500ms; }
+  .buzzer.hit.skin-galaxy { animation: buzz-warp 550ms; }
+  .skin-swatch {
+    width: 2rem; height: 2rem; border-radius: 9999px;
+    background: radial-gradient(circle at 50% 35%, var(--skin-hi), var(--skin) 55%, var(--skin-lo));
+    box-shadow: 0 3px 0 var(--skin-base);
+  }
+
+  /* Guess the Image: zoomed and blurred, clearing up. Timing comes from the inline style. */
+  .reveal-image { animation-name: reveal-clear; animation-timing-function: linear; animation-fill-mode: both; }
+
+  .buzz-banner { background: var(--bulb); color: var(--stage-deep, #120f2b); box-shadow: 0 0 30px var(--bulb-glow); }
+
+  /* Final Showdown */
+  .showdown-label {
+    display: inline-block; margin-bottom: 0.75rem; font-family: var(--font-display); font-weight: 800;
+    text-transform: uppercase; letter-spacing: 0.15em; color: var(--bad);
+    text-shadow: 0 0 18px rgba(255, 93, 115, 0.7); animation: showdown-pulse 1.2s ease-in-out infinite;
+  }
+  .showdown { box-shadow: 0 0 0 2px var(--bad), 0 0 48px rgba(255, 93, 115, 0.45); animation: showdown-glow 1.6s ease-in-out infinite; }
+  .buzzer:disabled {
+    filter: grayscale(0.85) brightness(0.7);
+    transform: translateY(12px);
+    box-shadow: 0 2px 0 #4a3d5c;
+    cursor: not-allowed;
+  }
+
+  .turn-glow { box-shadow: 0 0 0 2px var(--bulb), 0 0 36px var(--bulb-glow); }
+}
+
+@keyframes buzz-ring { from { transform: scale(1); opacity: 1; } to { transform: scale(1.35); opacity: 0; } }
+@keyframes buzz-flash { 50% { filter: brightness(1.8) drop-shadow(0 0 30px #22d3ee); } }
+@keyframes buzz-spin { to { transform: rotate(360deg); } }
+@keyframes buzz-wobble { 25% { transform: rotate(-10deg) scale(1.05); } 50% { transform: rotate(8deg); } 75% { transform: rotate(-4deg); } }
+@keyframes buzz-warp { 40% { transform: scale(0.85); filter: hue-rotate(90deg); } 70% { transform: scale(1.08); } }
+@keyframes reveal-clear { from { filter: blur(28px); transform: scale(3); } to { filter: blur(0); transform: scale(1); } }
+@keyframes showdown-pulse { 50% { opacity: 0.6; } }
+@keyframes showdown-glow { 50% { box-shadow: 0 0 0 2px var(--bad), 0 0 20px rgba(255, 93, 115, 0.2); } }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+  /* The reveal is part of the game: everyone gets the same 15 seconds. */
+  .reveal-image { animation-duration: 15s !important; }
+}
