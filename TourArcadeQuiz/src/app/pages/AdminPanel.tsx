@@ -232,7 +232,7 @@ export default function AdminPanel() {
                 </section>
               ) : (
                 <section
-                  className={`panel p-6 sm:p-8 ${session.active_team ? "turn-glow" : session.final ? "showdown" : ""}`}
+                  className={`panel overflow-hidden p-6 sm:p-8 ${session.active_team ? "turn-glow" : session.final ? "showdown" : ""}`}
                   aria-label="Stage"
                   aria-live="polite"
                 >

@@ -7,6 +7,7 @@ A live elimination buzzer quiz for tour groups. The quiz master signs in at `/qu
 1. Create a project at [supabase.com](https://supabase.com).
 2. In the dashboard, open **SQL Editor → New query**, paste all of [`supabase/schema.sql`](supabase/schema.sql) and click **Run**. This creates the tables, the access rules, the game logic and 54 gaming questions.
    Re-running it later resets teams, questions and the game. Quiz master accounts are kept.
+   **Already set up with teams and players?** Run [`supabase/upgrade.sql`](supabase/upgrade.sql) instead to get the new features (Sudden Death mode, Guess the Image, near miss, buzzer heat, Final Showdown). It keeps teams, codes, players and questions, and puts the game back in the lobby.
 3. Create your quiz master login: **Authentication → Users → Add user**, then enter your email and a password.
 4. Copy that user's **UID** and run this in the SQL Editor:
    ```sql
