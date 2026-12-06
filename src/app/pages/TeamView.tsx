@@ -2,14 +2,25 @@ import { useEffect, useState } from "react";
 import { useNavigate } from "react-router";
 import { AnimatePresence, motion } from "motion/react";
 import { LogOut, Send, Volume2, VolumeX } from "lucide-react";
-import { MIN_TEAMS, RULES, useGame } from "../contexts/GameContext";
+import { MIN_TEAMS, rulesFor, useGame } from "../contexts/GameContext";
 import Scoreboard from "../components/Scoreboard";
-import { LastResult, LiveDot, Logo, Notice, PhaseHeadline, Timer } from "../components/Stage";
+import { BuzzRace, LastResult, LiveDot, Lives, Logo, Notice, PhaseHeadline, Timer } from "../components/Stage";
+import { Intro } from "../components/Showtime";
 import { supabase, teamPass } from "../../lib/supabase";
 import { sound, useGameSounds, useMuted, vibrate } from "../../lib/sound";
 
 const ORDINAL = ["1st", "2nd", "3rd", "4th", "5th", "6th", "7th", "8th"];
 const ord = (i: number) => ORDINAL[i] ?? `#${i + 1}`;
+
+// Buzzer looks, all free to pick. Saved on this phone.
+const SKINS = [
+  { id: "classic", name: "Classic red" },
+  { id: "neon", name: "Neon" },
+  { id: "gold", name: "Gold" },
+  { id: "toxic", name: "Toxic" },
+  { id: "galaxy", name: "Galaxy" },
+];
+const SKIN_KEY = "tourarcade.skin";
 
 export default function TeamView() {
   const navigate = useNavigate();
@@ -18,6 +29,8 @@ export default function TeamView() {
   const [answer, setAnswer] = useState("");
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState("");
+  const [skin, setSkin] = useState(() => localStorage.getItem(SKIN_KEY) ?? "classic");
+  const [hit, setHit] = useState(0); // bumps on every press to replay the skin's animation
 
   useEffect(() => {
     if (!pass) navigate("/team-join", { replace: true });
@@ -70,11 +83,19 @@ export default function TeamView() {
     return !error;
   };
 
-  const buzz = () => {
+  const buzz = async () => {
     sound.unlock();
     sound.play("buzz");
     vibrate(60);
-    call("buzz", {});
+    setHit((h) => h + 1);
+    if (!(await call("buzz", {}))) {
+      sound.play("denied");
+      vibrate([40, 40, 40]);
+    }
+  };
+  const pickSkin = (id: string) => {
+    localStorage.setItem(SKIN_KEY, id);
+    setSkin(id);
   };
 
   const submit = async (e: React.FormEvent) => {
@@ -99,6 +120,7 @@ export default function TeamView() {
 
   return (
     <main className="mx-auto max-w-6xl px-4 pb-16 sm:px-6">
+      <Intro />
       <header className="flex items-center justify-between gap-4 py-4">
         <div className="flex min-w-0 items-center gap-3">
           <Logo className="h-6 shrink-0 sm:h-8" />
@@ -109,11 +131,18 @@ export default function TeamView() {
           </div>
         </div>
         <div className="flex items-center gap-4">
-          {playing && (
+          {playing && session.mode === "lives" ? (
             <p className="text-right">
-              <span className="block text-xs text-haze">This round</span>
-              <span className="score text-4xl">{team.round_score}</span>
+              <span className="block text-xs text-haze">Lives</span>
+              <Lives lives={team.lives} className="h-5 w-5" />
             </p>
+          ) : (
+            playing && (
+              <p className="text-right">
+                <span className="block text-xs text-haze">This round</span>
+                <span className="score text-4xl">{team.round_score}</span>
+              </p>
+            )
           )}
           <button className="btn btn-text px-2" onClick={toggleMute} aria-label={muted ? "Turn sound on" : "Turn sound off"}>
             {muted ? <VolumeX className="h-5 w-5" /> : <Volume2 className="h-5 w-5" />}
@@ -129,21 +158,25 @@ export default function TeamView() {
           {spectator && session.phase !== "finished" && (
             <p className="rounded-2xl border border-bad/40 bg-bad/10 px-5 py-3 text-bad" role="status">
               {team.in_game
-                ? `You were eliminated in round ${team.eliminated_in}. Stick around and watch the rest.`
+                ? session.mode === "lives"
+                  ? "Your team is out of lives. Stick around and watch the rest."
+                  : `You were eliminated in round ${team.eliminated_in}. Stick around and watch the rest.`
                 : "This game started without your team. You can watch along."}
             </p>
           )}
 
           <section
-            className={`panel relative overflow-hidden p-6 sm:p-8 transition-shadow ${myTurn ? "turn-glow" : ""}`}
+            className={`panel relative overflow-hidden p-6 sm:p-8 transition-shadow ${myTurn ? "turn-glow" : session.final && playing ? "showdown" : ""}`}
             aria-live="polite"
           >
             <div className="flex items-start justify-between gap-4">
               <div className="text-sm text-haze">
                 {playing ? (
                   <>
-                    <p>Round {session.round}</p>
-                    {session.sudden_death.length > 0 ? (
+                    <p>{session.mode === "lives" ? "Sudden Death" : `Round ${session.round}`}</p>
+                    {session.mode === "lives" ? (
+                      session.question_number > 0 && <p>Question {session.question_number}</p>
+                    ) : session.sudden_death.length > 0 ? (
                       <p className="font-semibold text-bad">Sudden death</p>
                     ) : (
                       session.question_number > 0 && (session.phase === "question" || session.phase === "reveal") && (
@@ -182,17 +215,39 @@ export default function TeamView() {
               </motion.div>
             </AnimatePresence>
 
+            <BuzzRace session={session} teams={teams} myTeamId={team.id} />
             <LastResult session={session} teams={teams} myTeamId={team.id} />
           </section>
 
           {session.phase === "question" && !spectator && !myTurn && (
             <section className="flex flex-col items-center gap-5 py-2" aria-label="Buzzer">
-              <button className="buzzer" onClick={buzz} disabled={!canBuzz || busy}>
+              <button
+                key={hit}
+                className={`buzzer skin-${skin} ${hit ? "hit" : ""}`}
+                onClick={buzz}
+                disabled={!canBuzz || busy}
+              >
                 {buzzPos === -1 ? "BUZZ" : ord(buzzPos)}
               </button>
               <p className="text-center text-haze" role="status">
                 {buzzHint}
               </p>
+            </section>
+          )}
+
+          {!spectator && (session.phase === "lobby" || (session.phase === "question" && !myTurn)) && (
+            <section aria-label="Buzzer skin" className="flex flex-wrap items-center justify-center gap-3">
+              <span className="text-sm text-haze">Your buzzer</span>
+              {SKINS.map((k) => (
+                <button
+                  key={k.id}
+                  className={`skin-swatch skin-${k.id} ${skin === k.id ? "outline outline-2 outline-offset-4 outline-chalk" : ""}`}
+                  onClick={() => pickSkin(k.id)}
+                  aria-label={k.name}
+                  aria-pressed={skin === k.id}
+                  title={k.name}
+                />
+              ))}
             </section>
           )}
 
@@ -229,7 +284,7 @@ export default function TeamView() {
           <section className="rounded-2xl border border-line p-5">
             <h2 className="mb-2 font-semibold">How it works</h2>
             <ul className="list-disc space-y-1 pl-5 text-sm text-haze">
-              {RULES.map((r) => (
+              {rulesFor(session).map((r) => (
                 <li key={r}>{r}</li>
               ))}
             </ul>

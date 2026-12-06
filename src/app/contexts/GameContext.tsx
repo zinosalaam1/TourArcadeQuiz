@@ -12,6 +12,7 @@ export interface Team {
   joined_at: string | null;
   in_game: boolean;
   eliminated_in: number | null;
+  lives: number;
 }
 
 export interface Player {
@@ -28,15 +29,25 @@ export interface GameSession {
   round: number;
   question_number: number;
   questions_per_round: number;
+  /** elimination: lowest score each round is out. lives: Sudden Death, 3 lives each. */
+  mode: "elimination" | "lives";
+  /** Two teams left: the Final Showdown. */
+  final: boolean;
   sudden_death: number[];
   current_question_id: number | null;
   question_text: string | null;
   question_media_url: string | null;
   question_media_type: "image" | "audio" | null;
   question_started_at: string | null;
+  /** Guess the Image: the picture clears over REVEAL_SECONDS. */
+  question_reveal: boolean;
   active_team: number | null;
   buzzer_order: number[];
   buzz_callsigns: string[];
+  /** Milliseconds after the question appeared, in step with buzzer_order. */
+  buzz_ms: number[];
+  /** Fastest average buzz this game. */
+  hot_callsign: string | null;
   failed_teams: number[];
   buzz_deadline: string | null;
   answer_deadline: string | null;
@@ -46,6 +57,7 @@ export interface GameSession {
   last_callsign: string | null;
   last_answer: string | null;
   last_correct: boolean | null;
+  last_points: number | null;
   eliminated_team: number | null;
   winner: number | null;
   updated_at: string;
@@ -53,7 +65,11 @@ export interface GameSession {
 
 /** Keep in step with quiz_seconds() and the points in supabase/schema.sql. */
 export const SECONDS = { buzz: 15, answer: 20, reveal: 5 };
+/** The Sudden Death final between the last two teams (_secs in schema.sql). */
+export const FINAL_SECONDS = { buzz: 8, answer: 12 };
+export const REVEAL_SECONDS = 15;
 export const MIN_TEAMS = 4;
+export const LIVES = 3;
 export const RULES = [
   "Every question: tap the buzzer the moment you know it",
   "Fastest team answers. Right is +10, wrong or out of time is -5",
@@ -61,6 +77,14 @@ export const RULES = [
   "Lowest score each round is eliminated. Ties go to sudden death",
   "Last team standing wins",
 ];
+export const LIVES_RULES = [
+  "Every question: tap the buzzer the moment you know it",
+  `Every team starts with ${LIVES} lives. A wrong answer or running out of time costs one`,
+  "A miss passes the question to the next fastest team",
+  "No lives left and your team is out. The last two play a faster final",
+  "Last team standing wins",
+];
+export const rulesFor = (s: GameSession | null) => (s?.mode === "lives" ? LIVES_RULES : RULES);
 
 interface GameContextType {
   teams: Team[];
@@ -85,7 +109,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
   const loadTeams = useCallback(async () => {
     const { data, error } = await supabase
       .from("teams")
-      .select("id, name, score, round_score, status, joined_at, in_game, eliminated_in")
+      .select("id, name, score, round_score, status, joined_at, in_game, eliminated_in, lives")
       .order("id");
     if (error) return setError(error.message);
     setTeams(data as Team[]);
@@ -156,8 +180,9 @@ export function useGame() {
 export function currentDeadline(s: GameSession): { at: string; total: number } | null {
   if (s.phase === "reveal" && s.next_at) return { at: s.next_at, total: SECONDS.reveal };
   if (s.phase !== "question") return null;
-  if (s.active_team && s.answer_deadline) return { at: s.answer_deadline, total: SECONDS.answer };
-  if (s.buzz_deadline) return { at: s.buzz_deadline, total: SECONDS.buzz };
+  const secs = s.mode === "lives" && s.final ? FINAL_SECONDS : SECONDS;
+  if (s.active_team && s.answer_deadline) return { at: s.answer_deadline, total: secs.answer };
+  if (s.buzz_deadline) return { at: s.buzz_deadline, total: secs.buzz };
   return null;
 }
 

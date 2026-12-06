@@ -7,6 +7,7 @@ A live elimination buzzer quiz for tour groups. The quiz master signs in at `/qu
 1. Create a project at [supabase.com](https://supabase.com).
 2. In the dashboard, open **SQL Editor → New query**, paste all of [`supabase/schema.sql`](supabase/schema.sql) and click **Run**. This creates the tables, the access rules, the game logic and 54 gaming questions.
    Re-running it later resets teams, questions and the game. Quiz master accounts are kept.
+   **Already set up with teams and players?** Run [`supabase/upgrade.sql`](supabase/upgrade.sql) instead to get the new features (Sudden Death mode, Guess the Image, near miss, buzzer heat, Final Showdown). It keeps teams, codes, players and questions, and puts the game back in the lobby.
 3. Create your quiz master login: **Authentication → Users → Add user**, then enter your email and a password.
 4. Copy that user's **UID** and run this in the SQL Editor:
    ```sql
@@ -37,6 +38,12 @@ Add `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` under **Settings → Enviro
 4. After the set number of questions (5 by default, change it in the lobby), the team with the lowest score for that round is eliminated. If teams tie for lowest, they play sudden death: only they can buzz, and each team that answers right is safe, until one is left to go out.
 5. Click **Start round N** for the next round. Round scores reset to 0 each round. The last team standing wins.
 
+**Sudden Death mode.** Pick it under **Game mode** in the lobby instead of Elimination. Every team starts with 3 lives. A wrong answer or running out of time costs a life (and 5 points), and a team with no lives left is out. There are no rounds: questions keep coming until one team is left. When two teams remain they play a faster final: 8 seconds to buzz, 12 to answer.
+
+**Final Showdown.** When two teams are left (in either mode), every screen introduces the finalists, the stage glows red and tense music plays during each question. The game also introduces all the teams when it starts. Tap to skip an introduction; the buzz clock is already running behind it.
+
+**On the stage.** When someone buzzes, their callsign slams onto every screen, with how far behind the others were (+0.24s). A flame marks the player with the fastest average buzz so far. Players pick a buzzer skin on their phone (Classic, Neon, Gold, Toxic, Galaxy). Each has its own press animation, and the choice is saved on that phone. The champion gets confetti.
+
 When the game ends, everyone sees the champion plus three player awards: **MVP** (most correct answers), **Fastest Finger** (quickest average buzz) and **Most Daring** (most wrong answers).
 
 Phones play arcade sounds and vibrate when it's your team's turn. Sound starts after the first tap (browsers require it); the speaker button mutes it.
@@ -47,7 +54,7 @@ The quiz master can **Skip** a badly worded question (no points) and fix a wrong
 
 Questions are asked in order through the whole game, so plan on about `questions per round × (teams − 1)` plus a few spares for sudden death. Answer checking ignores case, punctuation and a leading "the", and forgives one typo (two on long answers, none on numbers). List alternatives with `|`, for example `Leonardo da Vinci|da Vinci`. The first one is shown to teams.
 
-Any question can have a picture or a sound clip (up to 10 MB), for example a blurred screenshot, a character silhouette or a few seconds of a soundtrack. Upload it in the question editor. Files are stored in the public `question-media` Supabase Storage bucket under random names, so they can't be guessed before the question is asked.
+Any question can have a picture or a sound clip (up to 10 MB), for example a blurred screenshot, a character silhouette or a few seconds of a soundtrack. Upload it in the question editor. Tick **Gradual reveal** on a picture to make it a Guess the Image question: it starts zoomed in and blurred and clears over 15 seconds. A right answer is worth 20 points at the start, falling to 10 once the picture is clear. Files are stored in the public `question-media` Supabase Storage bucket under random names, so they can't be guessed before the question is asked.
 
 ## How the data is protected
 

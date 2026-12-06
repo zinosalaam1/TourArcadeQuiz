@@ -1,6 +1,7 @@
 import { motion } from "motion/react";
-import { Crown, Minus, Plus } from "lucide-react";
+import { Crown, Flame, Minus, Plus } from "lucide-react";
 import { Team, useGame } from "../contexts/GameContext";
+import { Lives } from "./Stage";
 
 const STATUS_TEXT: Record<Team["status"], string> = {
   waiting: "Ready",
@@ -23,11 +24,13 @@ export default function Scoreboard({ myTeamId, onAdjust, step = 5 }: ScoreboardP
   const { teams, players, session } = useGame();
   const lobby = !session || session.phase === "lobby";
   const alive = (t: Team) => (lobby ? true : t.in_game && t.status !== "out");
+  const livesMode = session?.mode === "lives";
+  const rank = (t: Team) => (livesMode ? t.lives * 10000 + t.score : t.round_score);
   // Still playing first, by this round's score; then the eliminated, latest out first.
   const ranked = [...teams].sort(
     (a, b) =>
       Number(alive(b)) - Number(alive(a)) ||
-      (alive(a) ? b.round_score - a.round_score : (b.eliminated_in ?? 0) - (a.eliminated_in ?? 0)) ||
+      (alive(a) ? rank(b) - rank(a) : (b.eliminated_in ?? 0) - (a.eliminated_in ?? 0)) ||
       b.score - a.score ||
       a.id - b.id,
   );
@@ -52,7 +55,9 @@ export default function Scoreboard({ myTeamId, onAdjust, step = 5 }: ScoreboardP
           : !team.in_game
             ? "Not playing"
             : team.status === "out"
-              ? `Out in round ${team.eliminated_in}`
+              ? livesMode
+                ? "Out of lives"
+                : `Out in round ${team.eliminated_in}`
               : sudden.has(team.id)
                 ? `Sudden death · ${STATUS_TEXT[team.status]}`
                 : STATUS_TEXT[team.status];
@@ -86,7 +91,19 @@ export default function Scoreboard({ myTeamId, onAdjust, step = 5 }: ScoreboardP
               >
                 {status}
               </p>
-              {callsigns.length > 0 && <p className="break-words text-[11px] text-haze">{callsigns.join(" · ")}</p>}
+              {callsigns.length > 0 && (
+                <p className="break-words text-[11px] text-haze">
+                  {callsigns.map((c, k) => (
+                    <span key={c}>
+                      {k > 0 && " · "}
+                      {c}
+                      {c === session?.hot_callsign && (
+                        <Flame className="ml-0.5 inline h-3 w-3 text-bad" aria-label="fastest buzzer so far" />
+                      )}
+                    </span>
+                  ))}
+                </p>
+              )}
             </div>
             {onAdjust && !out && !lobby && (
               <div className="flex gap-1">
@@ -106,7 +123,13 @@ export default function Scoreboard({ myTeamId, onAdjust, step = 5 }: ScoreboardP
                 </button>
               </div>
             )}
-            {!lobby && (
+            {!lobby && livesMode && (
+              <span className="shrink-0 text-right">
+                <Lives lives={team.lives} />
+                <span className="block text-[11px] text-haze">{team.score} pts</span>
+              </span>
+            )}
+            {!lobby && !livesMode && (
               <span className="w-14 shrink-0 text-right sm:w-16">
                 <span className={`score block text-3xl ${turn ? "text-bulb" : ""}`} aria-label="Score this round">
                   {team.round_score}

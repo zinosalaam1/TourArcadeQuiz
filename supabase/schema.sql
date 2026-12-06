@@ -12,6 +12,10 @@
 --     Ties go to sudden death: only the tied teams can buzz, and each correct answer makes that
 --     team safe, until one team is left to eliminate.
 --   * Rounds continue until one team remains: the champion.
+-- Or, in Sudden Death mode (mode = 'lives'): every team has 3 lives, a wrong answer or running out
+-- of time costs one, and a team with none left is out. The last two play a faster final.
+-- Picture questions marked "reveal" start blurred and clear over 15 seconds: a right answer is
+-- worth 20 at the start, falling to 10 once the picture is clear.
 -- Deadlines are enforced by tick(), which every open screen calls when a countdown hits zero.
 
 create extension if not exists fuzzystrmatch with schema extensions;
@@ -41,6 +45,7 @@ create table teams (
   joined_at     timestamptz,              -- first time someone joined with the team's code
   in_game       boolean not null default false,
   eliminated_in int,
+  lives         int  not null default 3,  -- Sudden Death mode only
   created_at    timestamptz not null default now()
 );
 
@@ -70,6 +75,7 @@ create table questions (
   answer     text not null check (length(trim(answer)) > 0),
   media_url  text,  -- optional picture or sound clip, shown to teams with the question
   media_type text check (media_type in ('image', 'audio')),
+  reveal     boolean not null default false,  -- Guess the Image: the picture starts blurred and clears
   created_at timestamptz not null default now()
 );
 
@@ -81,6 +87,8 @@ create table game_session (
   round               int not null default 1,
   question_number     int not null default 0,   -- regular questions asked this round
   questions_per_round int not null default 5 check (questions_per_round between 1 and 50),
+  mode                text not null default 'elimination' check (mode in ('elimination', 'lives')),
+  final               boolean not null default false,  -- two teams left: the Final Showdown
   q_cursor            int not null default 0,   -- next question in the pool
   sudden_death        bigint[] not null default '{}',  -- tied teams still fighting; empty when none
   current_question_id bigint references questions on delete set null,
@@ -88,9 +96,12 @@ create table game_session (
   question_media_url  text,
   question_media_type text,
   question_started_at timestamptz,
+  question_reveal     boolean not null default false,
   active_team         bigint references teams on delete set null,  -- team with the turn
   buzzer_order        bigint[] not null default '{}',
   buzz_callsigns      text[] not null default '{}',  -- who pressed the buzzer, in step with buzzer_order
+  buzz_ms             int[] not null default '{}',   -- how fast each buzz came, in step with buzzer_order
+  hot_callsign        text,  -- the player with the fastest average buzz so far
   failed_teams        bigint[] not null default '{}',
   buzz_deadline       timestamptz,  -- when buzzing closes if nobody has the turn
   answer_deadline     timestamptz,  -- when the team with the turn runs out of time
@@ -100,6 +111,7 @@ create table game_session (
   last_callsign       text,
   last_answer         text,         -- null with last_correct = false means they ran out of time
   last_correct        boolean,
+  last_points         int,
   eliminated_team     bigint references teams on delete set null,
   winner              bigint references teams on delete set null,
   updated_at          timestamptz not null default now()
@@ -134,6 +146,15 @@ language sql immutable as $$
     when 'answer' then 20  -- to type an answer
     when 'reveal' then 5   -- showing the answer before the next question
   end;
+$$;
+
+-- Like quiz_seconds, but the Sudden Death final between the last two teams is faster.
+create or replace function _secs(what text) returns int
+language sql stable security definer set search_path = public as $$
+  select case when s.mode = 'lives' and s.final and what in ('buzz', 'rebuzz', 'answer')
+              then case what when 'answer' then 12 else 8 end
+              else quiz_seconds(what) end
+    from game_session s where s.id = 1;
 $$;
 
 create or replace function is_admin() returns boolean
@@ -210,10 +231,11 @@ begin
          question_number = s.question_number + case when cardinality(s.sudden_death) = 0 then 1 else 0 end,
          current_question_id = q.id, question_text = q.question,
          question_media_url = q.media_url, question_media_type = q.media_type, question_started_at = now(),
-         active_team = null, buzzer_order = '{}', buzz_callsigns = '{}', failed_teams = '{}',
-         buzz_deadline = now() + make_interval(secs => quiz_seconds('buzz')),
+         question_reveal = q.reveal and q.media_type = 'image' and q.media_url is not null,
+         active_team = null, buzzer_order = '{}', buzz_callsigns = '{}', buzz_ms = '{}', failed_teams = '{}',
+         buzz_deadline = now() + make_interval(secs => _secs('buzz')),
          answer_deadline = null, next_at = null, revealed_answer = null,
-         last_team = null, last_callsign = null, last_answer = null, last_correct = null,
+         last_team = null, last_callsign = null, last_answer = null, last_correct = null, last_points = null,
          updated_at = now()
    where id = 1;
 end $$;
@@ -249,26 +271,48 @@ begin
   if nxt is not null then
     update teams set status = 'answering' where id = nxt;
     update game_session
-       set active_team = nxt, answer_deadline = now() + make_interval(secs => quiz_seconds('answer')), updated_at = now()
+       set active_team = nxt, answer_deadline = now() + make_interval(secs => _secs('answer')), updated_at = now()
      where id = 1;
   elsif exists (select 1 from teams where in_game and status = 'waiting') then
     update game_session
-       set buzz_deadline = now() + make_interval(secs => quiz_seconds('rebuzz')), updated_at = now()
+       set buzz_deadline = now() + make_interval(secs => _secs('rebuzz')), updated_at = now()
      where id = 1;
   else
     perform _reveal(null);
   end if;
 end $$;
 
--- A wrong answer or running out of time: -5, then the question moves on.
+-- A wrong answer or running out of time: -5 (and a life in Sudden Death mode), then the question moves on.
 create or replace function _fail(p_team bigint, p_answer text, p_callsign text) returns void
 language plpgsql security definer set search_path = public as $$
+declare lives_mode boolean := (select mode = 'lives' from game_session where id = 1); remaining int; survivor bigint;
 begin
-  update teams set score = score - 5, round_score = round_score - 5, status = 'failed' where id = p_team;
+  update teams
+     set score = score - 5, round_score = round_score - 5,
+         lives = case when lives_mode then greatest(0, lives - 1) else lives end,
+         status = case when lives_mode and lives <= 1 then 'out' else 'failed' end,
+         eliminated_in = case when lives_mode and lives <= 1 then 1 else eliminated_in end
+   where id = p_team;
   update game_session
      set failed_teams = failed_teams || p_team, active_team = null, answer_deadline = null,
-         last_team = p_team, last_callsign = p_callsign, last_answer = p_answer, last_correct = false, updated_at = now()
+         last_team = p_team, last_callsign = p_callsign, last_answer = p_answer, last_correct = false,
+         last_points = -5, updated_at = now()
    where id = 1;
+
+  if lives_mode then
+    select count(*), max(id) into remaining, survivor from teams where in_game and status <> 'out';
+    if remaining <= 1 then
+      update teams set status = 'waiting' where in_game and status <> 'out';
+      update game_session
+         set phase = 'finished', winner = survivor, eliminated_team = p_team, buzz_deadline = null,
+             revealed_answer = (select split_part(answer, '|', 1) from questions where id = current_question_id),
+             next_at = null, updated_at = now()
+       where id = 1;
+      return;
+    elsif remaining = 2 then
+      update game_session set final = true where id = 1;
+    end if;
+  end if;
   perform _promote_next();
 end $$;
 
@@ -281,6 +325,7 @@ begin
   select count(*), max(id) into remaining, survivor from teams where in_game and status <> 'out';
   update game_session
      set phase = case when remaining <= 1 then 'finished' else 'round_over' end,
+         final = remaining = 2,
          winner = case when remaining = 1 then survivor end,
          eliminated_team = p_team, sudden_death = '{}', active_team = null,
          question_text = null, revealed_answer = null, next_at = null, updated_at = now()
@@ -294,7 +339,9 @@ declare s game_session; low int; tied bigint[];
 begin
   select * into s from game_session where id = 1 for update;
 
-  if cardinality(s.sudden_death) = 1 then
+  if s.mode = 'lives' then
+    perform _next_question();  -- no rounds: play on until one team is left
+  elsif cardinality(s.sudden_death) = 1 then
     perform _eliminate(s.sudden_death[1]);
   elsif cardinality(s.sudden_death) > 1 or s.question_number < s.questions_per_round then
     perform _next_question();
@@ -357,22 +404,26 @@ end $$;
 
 create or replace function buzz(p_player_id bigint, p_token uuid) returns void
 language plpgsql security definer set search_path = public as $$
-declare me players := assert_player(p_player_id, p_token); s game_session;
+declare me players := assert_player(p_player_id, p_token); s game_session; ms int;
 begin
   select * into s from game_session where id = 1 for update;  -- one buzz at a time: first wins
   if s.phase <> 'question' then raise exception 'There is no question to buzz on right now'; end if;
   if s.active_team is null and now() > s.buzz_deadline then raise exception 'Buzzing has closed for this question'; end if;
   -- Team already buzzed, missed, is sitting out sudden death or is eliminated: nothing to do.
   if not exists (select 1 from teams where id = me.team_id and in_game and status = 'waiting') then return; end if;
-  insert into buzzes (team_id, callsign, ms)
-    values (me.team_id, me.callsign, greatest(0, extract(epoch from now() - s.question_started_at) * 1000)::int);
+  ms := greatest(0, extract(epoch from now() - s.question_started_at) * 1000)::int;
+  insert into buzzes (team_id, callsign, ms) values (me.team_id, me.callsign, ms);
+  update game_session
+     set buzz_ms = s.buzz_ms || ms,
+         hot_callsign = (select b.callsign from buzzes b group by b.callsign order by avg(b.ms), b.callsign limit 1)
+   where id = 1;
 
   if s.active_team is null then
     update teams set status = 'answering' where id = me.team_id;
     update game_session
        set buzzer_order = s.buzzer_order || me.team_id, buzz_callsigns = s.buzz_callsigns || me.callsign,
            active_team = me.team_id,
-           answer_deadline = now() + make_interval(secs => quiz_seconds('answer')), updated_at = now()
+           answer_deadline = now() + make_interval(secs => _secs('answer')), updated_at = now()
      where id = 1;
   else
     update teams set status = 'buzzed' where id = me.team_id;
@@ -387,7 +438,7 @@ end $$;
 create or replace function submit_answer(p_player_id bigint, p_token uuid, p_answer text) returns boolean
 language plpgsql security definer set search_path = public as $$
 declare me players := assert_player(p_player_id, p_token); s game_session;
-  given text := left(trim(coalesce(p_answer, '')), 500); ok boolean;
+  given text := left(trim(coalesce(p_answer, '')), 500); ok boolean; pts int := 10;
 begin
   select * into s from game_session where id = 1 for update;
   if s.phase <> 'question' or s.active_team is distinct from me.team_id then
@@ -403,8 +454,13 @@ begin
   insert into answers (team_id, callsign, question_id, answer_text, correct)
     values (me.team_id, me.callsign, s.current_question_id, given, ok);
   if ok then
-    update teams set score = score + 10, round_score = round_score + 10 where id = me.team_id;
-    update game_session set last_team = me.team_id, last_callsign = me.callsign, last_answer = given, last_correct = true
+    -- Guess the Image: 20 points while the picture is still blurred, down to 10 once it is clear (15s).
+    if s.question_reveal then
+      pts := 10 + greatest(0, ceil(10 * (1 - extract(epoch from now() - s.question_started_at) / 15)))::int;
+    end if;
+    update teams set score = score + pts, round_score = round_score + pts where id = me.team_id;
+    update game_session
+       set last_team = me.team_id, last_callsign = me.callsign, last_answer = given, last_correct = true, last_points = pts
      where id = 1;
     perform _reveal(me.team_id);
   else
@@ -433,10 +489,11 @@ begin
   update teams
      set in_game = joined_at is not null,
          status = case when joined_at is not null then 'waiting' else 'out' end,
-         score = 0, round_score = 0, eliminated_in = null
+         score = 0, round_score = 0, eliminated_in = null, lives = 3
    where true;
   update game_session
-     set round = 1, question_number = 0, q_cursor = 0, sudden_death = '{}', eliminated_team = null, winner = null
+     set round = 1, question_number = 0, q_cursor = 0, sudden_death = '{}', eliminated_team = null, winner = null,
+         final = joined = 2, hot_callsign = null
    where id = 1;
   perform _next_question();
 end $$;
@@ -475,6 +532,17 @@ begin
   perform _reveal(null);
 end $$;
 
+-- 'elimination' (lowest score each round is out) or 'lives' (Sudden Death: 3 lives each).
+create or replace function set_mode(p_mode text) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  perform assert_admin();
+  if (select phase from game_session where id = 1) <> 'lobby' then
+    raise exception 'Change the mode in the lobby, before the game starts';
+  end if;
+  update game_session set mode = p_mode, updated_at = now() where id = 1;
+end $$;
+
 create or replace function set_questions_per_round(p_count int) returns void
 language plpgsql security definer set search_path = public as $$
 begin
@@ -507,11 +575,12 @@ begin
   perform assert_admin();
   delete from answers where true;
   delete from buzzes where true;
-  update teams set score = 0, round_score = 0, status = 'waiting', in_game = false, eliminated_in = null where true;
+  update teams set score = 0, round_score = 0, status = 'waiting', in_game = false, eliminated_in = null, lives = 3 where true;
   update game_session
      set phase = 'lobby', round = 1, question_number = 0, q_cursor = 0, sudden_death = '{}',
          current_question_id = null, question_text = null, active_team = null, buzzer_order = '{}',
-         buzz_callsigns = '{}', failed_teams = '{}', buzz_deadline = null, answer_deadline = null,
+         buzz_callsigns = '{}', buzz_ms = '{}', failed_teams = '{}', buzz_deadline = null, answer_deadline = null,
+         final = false, hot_callsign = null, question_reveal = false, last_points = null,
          next_at = null, revealed_answer = null, last_team = null, last_callsign = null,
          question_media_url = null, question_media_type = null, question_started_at = null, last_answer = null, last_correct = null,
          eliminated_team = null, winner = null, updated_at = now()
@@ -580,7 +649,7 @@ grant execute on function join_team(text, text, uuid), buzz(bigint, uuid), submi
   game_awards()
   to anon, authenticated;
 grant execute on function start_game(), start_next_round(), continue_game(), skip_question(),
-  set_questions_per_round(int), adjust_score(bigint, int), create_team(text, text), reset_game()
+  set_questions_per_round(int), set_mode(text), adjust_score(bigint, int), create_team(text, text), reset_game()
   to authenticated;
 
 -- Picture and sound clips for questions. Public to view (file names are random), only quiz masters upload.

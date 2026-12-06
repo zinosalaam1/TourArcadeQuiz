@@ -10,6 +10,7 @@ interface Question {
   answer: string;
   media_url: string | null;
   media_type: "image" | "audio" | null;
+  reveal: boolean;
 }
 
 type Draft = {
@@ -18,12 +19,13 @@ type Draft = {
   answer: string;
   media_url: string | null;
   media_type: Question["media_type"];
+  reveal: boolean;
   file: File | null;
 };
 
 const BUCKET = "question-media";
 const MAX_MB = 10;
-const blank: Draft = { id: null, question: "", answer: "", media_url: null, media_type: null, file: null };
+const blank: Draft = { id: null, question: "", answer: "", media_url: null, media_type: null, reveal: false, file: null };
 
 // Files live in our bucket; links pasted from elsewhere are left alone.
 function storagePath(url: string | null) {
@@ -67,7 +69,13 @@ export default function QuestionManager() {
         media_type = draft.file.type.startsWith("audio/") ? "audio" : "image";
       }
       const old = questions.find((q) => q.id === draft.id)?.media_url ?? null;
-      const fields = { question: draft.question.trim(), answer: draft.answer.trim(), media_url, media_type };
+      const fields = {
+        question: draft.question.trim(),
+        answer: draft.answer.trim(),
+        media_url,
+        media_type,
+        reveal: draft.reveal && media_type === "image",
+      };
       if (draft.id) {
         await must(supabase.from("questions").update(fields).eq("id", draft.id));
       } else {
@@ -175,6 +183,23 @@ export default function QuestionManager() {
               }}
             />
             <p className="text-xs text-haze">Try a blurred screenshot, a character silhouette or a few seconds of a game's music.</p>
+            {(draft.file ? draft.file.type.startsWith("image/") : draft.media_type === "image") && (
+              <label className="flex items-start gap-3 rounded-xl border border-line p-3">
+                <input
+                  type="checkbox"
+                  className="mt-1 h-4 w-4 accent-[var(--bulb)]"
+                  checked={draft.reveal}
+                  onChange={(e) => setDraft({ ...draft, reveal: e.target.checked })}
+                />
+                <span>
+                  <span className="block font-semibold">Gradual reveal (Guess the Image)</span>
+                  <span className="block text-sm text-haze">
+                    The picture starts zoomed in and blurred and clears over 15 seconds. A right answer is worth 20
+                    at the start, down to 10 once it's clear.
+                  </span>
+                </span>
+              </label>
+            )}
           </div>
           <div className="flex gap-2">
             <button type="submit" className="btn btn-bulb" disabled={busy}>
@@ -204,13 +229,15 @@ export default function QuestionManager() {
                 {q.media_type && (
                   <p className="mt-1 inline-flex items-center gap-1 text-xs text-bulb">
                     {q.media_type === "audio" ? <Music className="h-3.5 w-3.5" /> : <Image className="h-3.5 w-3.5" />}
-                    {q.media_type === "audio" ? "Sound clip" : "Picture"}
+                    {q.media_type === "audio" ? "Sound clip" : q.reveal ? "Guess the Image" : "Picture"}
                   </p>
                 )}
               </div>
               <button
                 className="btn btn-text h-8 p-1"
-                onClick={() => setDraft({ ...blank, id: q.id, question: q.question, answer: q.answer, media_url: q.media_url, media_type: q.media_type })}
+                onClick={() =>
+                  setDraft({ ...blank, id: q.id, question: q.question, answer: q.answer, media_url: q.media_url, media_type: q.media_type, reveal: q.reveal })
+                }
                 aria-label={`Edit question ${i + 1}`}
               >
                 <Pencil className="h-4 w-4" />

@@ -20,6 +20,7 @@ export default function App() {
   }
   return (
     <GameProvider>
+      <div className="stage-floor" aria-hidden />
       <RouterProvider router={router} />
     </GameProvider>
   );

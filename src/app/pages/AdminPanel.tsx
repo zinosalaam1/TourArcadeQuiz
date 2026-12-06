@@ -7,7 +7,8 @@ import Scoreboard from "../components/Scoreboard";
 import QuestionManager from "../components/QuestionManager";
 import TeamManager from "../components/TeamManager";
 import JoinCodes from "../components/JoinCodes";
-import { LastResult, LiveDot, Logo, Notice, PhaseHeadline, Timer } from "../components/Stage";
+import { BuzzRace, LastResult, LiveDot, Logo, Notice, PhaseHeadline, Timer } from "../components/Stage";
+import { Intro } from "../components/Showtime";
 import { must, supabase } from "../../lib/supabase";
 import { useGameSounds, useMuted } from "../../lib/sound";
 
@@ -107,6 +108,7 @@ export default function AdminPanel() {
 
   return (
     <main className="mx-auto max-w-[1400px] px-4 pb-16 sm:px-6">
+      <Intro />
       <header className="flex flex-wrap items-center justify-between gap-4 py-5">
         <div className="flex items-center gap-4">
           <Logo className="h-11" />
@@ -166,10 +168,37 @@ export default function AdminPanel() {
                       {MIN_TEAMS} teams joined
                     </p>
                     <p className="mt-2 text-haze">
-                      Teams join from their phones with their code. One team goes out each round, so {planned} teams
-                      play {planned - 1} rounds. Teams that haven't joined when you start sit this game out.
+                      Teams join from their phones with their code. Teams that haven't joined when you start sit this
+                      game out.
                     </p>
                   </div>
+                  <fieldset className="space-y-2">
+                    <legend className="mb-2">Game mode</legend>
+                    <div className="grid gap-2 sm:grid-cols-2">
+                      {(
+                        [
+                          ["elimination", "Elimination", `Lowest score each round is out. ${planned} teams play ${planned - 1} rounds.`],
+                          ["lives", "Sudden Death", "3 lives per team. A miss costs a life. The last two play a faster final."],
+                        ] as const
+                      ).map(([mode, name, about]) => (
+                        <label
+                          key={mode}
+                          className={`cursor-pointer rounded-xl border p-3 ${session.mode === mode ? "border-bulb bg-panel-raised" : "border-line"}`}
+                        >
+                          <input
+                            type="radio"
+                            name="mode"
+                            className="sr-only"
+                            checked={session.mode === mode}
+                            onChange={() => rpc("set_mode", { p_mode: mode })}
+                          />
+                          <span className="block font-semibold">{name}</span>
+                          <span className="block text-sm text-haze">{about}</span>
+                        </label>
+                      ))}
+                    </div>
+                  </fieldset>
+                  {session.mode === "elimination" && (
                   <label className="flex flex-wrap items-center gap-3">
                     <span>Questions per round</span>
                     <input
@@ -187,6 +216,7 @@ export default function AdminPanel() {
                       About {session.questions_per_round * (planned - 1)} questions in all, plus any sudden death.
                     </span>
                   </label>
+                  )}
                   <div className="flex flex-wrap gap-3">
                     <button
                       className="btn btn-bulb h-14 px-8 text-lg"
@@ -202,16 +232,19 @@ export default function AdminPanel() {
                 </section>
               ) : (
                 <section
-                  className={`panel p-6 sm:p-8 ${session.active_team ? "turn-glow" : ""}`}
+                  className={`panel overflow-hidden p-6 sm:p-8 ${session.active_team ? "turn-glow" : session.final ? "showdown" : ""}`}
                   aria-label="Stage"
                   aria-live="polite"
                 >
                   <div className="flex flex-wrap items-start justify-between gap-4">
                     <div className="text-sm text-haze">
                       <p>
-                        Round {session.round} · {alive} {alive === 1 ? "team" : "teams"} left
+                        {session.mode === "lives" ? "Sudden Death" : `Round ${session.round}`} · {alive}{" "}
+                        {alive === 1 ? "team" : "teams"} left
                       </p>
-                      {session.sudden_death.length > 0 ? (
+                      {session.mode === "lives" ? (
+                        session.question_number > 0 && <p>Question {session.question_number}</p>
+                      ) : session.sudden_death.length > 0 ? (
                         <p className="font-semibold text-bad">
                           Sudden death: {session.sudden_death.map((id) => teamName(teams, id)).join(", ")}
                         </p>
@@ -239,6 +272,7 @@ export default function AdminPanel() {
                     </p>
                   )}
 
+                  <BuzzRace session={session} teams={teams} />
                   <div>
                     <LastResult session={session} teams={teams} />
                   </div>
@@ -251,17 +285,6 @@ export default function AdminPanel() {
                           {session.active_team ? teamName(teams, session.active_team) : "Waiting for a buzz"}
                         </span>
                       </p>
-                      {session.buzzer_order.length > 0 && (
-                        <p className="text-haze">
-                          Buzz order:{" "}
-                          {session.buzzer_order
-                            .map(
-                              (id, i) =>
-                                `${teamName(teams, id)} (${session.buzz_callsigns[i]})${session.failed_teams.includes(id) ? " missed" : ""}`,
-                            )
-                            .join(", ")}
-                        </p>
-                      )}
                     </div>
                   )}
 
@@ -326,7 +349,9 @@ export default function AdminPanel() {
 
             <aside className="space-y-4" aria-label="Scores">
               <div className="flex items-center justify-between">
-                <h2 className="text-xl font-bold">{session.phase === "lobby" ? "Teams" : "This round"}</h2>
+                <h2 className="text-xl font-bold">
+                  {session.phase === "lobby" ? "Teams" : session.mode === "lives" ? "Lives" : "This round"}
+                </h2>
                 {session.phase !== "lobby" && (
                   <label className="flex items-center gap-2 text-sm text-haze">
                     Adjust by
