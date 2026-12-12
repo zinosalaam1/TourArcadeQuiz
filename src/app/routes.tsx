@@ -3,6 +3,7 @@ import Landing from "./pages/Landing";
 import AdminLogin from "./pages/AdminLogin";
 import TeamJoin from "./pages/TeamJoin";
 import TeamView from "./pages/TeamView";
+import Spectate from "./pages/Spectate";
 
 export const router = createBrowserRouter([
   { path: "/", Component: Landing },
@@ -12,6 +13,7 @@ export const router = createBrowserRouter([
   // Loaded on demand so team phones don't download the control room.
   { path: "/admin", lazy: () => import("./pages/AdminPanel").then((m) => ({ Component: m.default })) },
   { path: "/team", Component: TeamView },
+  { path: "/watch", Component: Spectate },
   { path: "*", element: <Navigate to="/" replace /> },
 ]);
 

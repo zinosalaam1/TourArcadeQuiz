@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { useNavigate } from "react-router";
-import { Check, LogOut, Play, QrCode, RotateCcw, SkipForward, Volume2, VolumeX, X } from "lucide-react";
+import { Check, Eye, LogOut, Play, QrCode, RotateCcw, SkipForward, Volume2, VolumeX, X } from "lucide-react";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "../components/ui/tabs";
 import { MIN_TEAMS, teamName, useGame } from "../contexts/GameContext";
 import Scoreboard from "../components/Scoreboard";
@@ -30,6 +30,13 @@ export default function AdminPanel() {
   const [actionError, setActionError] = useState("");
   const [muted, toggleMute] = useMuted();
   const [showCodes, setShowCodes] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const watchUrl = `${location.origin}/watch`;
+  const copyWatch = async () => {
+    await navigator.clipboard?.writeText(watchUrl);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2000);
+  };
   useGameSounds(session);
 
   // Only signed-in quiz masters get in.
@@ -227,6 +234,9 @@ export default function AdminPanel() {
                     </button>
                     <button className="btn btn-quiet h-14 px-6" onClick={() => setShowCodes(true)}>
                       <QrCode className="h-5 w-5" /> Show join QR codes
+                    </button>
+                    <button className="btn btn-quiet h-14 px-6" onClick={copyWatch} title={watchUrl}>
+                      <Eye className="h-5 w-5" /> {copied ? "Watch link copied" : "Copy watch link"}
                     </button>
                   </div>
                 </section>

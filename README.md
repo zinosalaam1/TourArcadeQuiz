@@ -44,6 +44,8 @@ Add `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` under **Settings → Enviro
 
 **On the stage.** When someone buzzes, their callsign slams onto every screen, with how far behind the others were (+0.24s). A flame marks the player with the fastest average buzz so far. Players pick a buzzer skin on their phone (Classic, Neon, Gold, Toxic, Galaxy). Each has its own press animation, and the choice is saved on that phone. The champion gets confetti.
 
+**Spectators.** Anyone can follow the game live at `/watch` (the home page has a **Watch live** button, and the lobby has **Copy watch link** to share in the community). It shows the question, timer, buzz race, scores, intros and confetti, but has no buzzer and needs no code. It works on a phone or on a big screen for a stream.
+
 When the game ends, everyone sees the champion plus three player awards: **MVP** (most correct answers), **Fastest Finger** (quickest average buzz) and **Most Daring** (most wrong answers).
 
 Phones play arcade sounds and vibrate when it's your team's turn. Sound starts after the first tap (browsers require it); the speaker button mutes it.

@@ -1,5 +1,6 @@
 import { Link } from "react-router";
 import { motion } from "motion/react";
+import { Eye } from "lucide-react";
 import { RULES } from "../contexts/GameContext";
 import { teamPass } from "../../lib/supabase";
 import { Logo } from "../components/Stage";
@@ -37,8 +38,11 @@ export default function Landing() {
             <Link to={pass ? "/team" : "/team-join"} className="btn btn-bulb h-14 px-8 text-lg">
               {pass ? `Back to ${pass.name}` : "Join with a team code"}
             </Link>
-            <span className="text-sm text-haze">
-              {pass ? "Pick up where your team left off." : "Your quiz master gives each team a code."}
+            <Link to="/watch" className="btn btn-quiet h-14 px-6 text-lg">
+              <Eye className="h-5 w-5" aria-hidden /> Watch live
+            </Link>
+            <span className="basis-full text-sm text-haze">
+              {pass ? "Pick up where your team left off." : "Your quiz master gives each team a code. No code? Watch the game live."}
             </span>
           </div>
         </motion.div>
