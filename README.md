@@ -5,9 +5,9 @@ A live elimination buzzer quiz for tour groups. The quiz master signs in at `/qu
 ## Set up Supabase (once)
 
 1. Create a project at [supabase.com](https://supabase.com).
-2. In the dashboard, open **SQL Editor → New query**, paste all of [`supabase/schema.sql`](supabase/schema.sql) and click **Run**. This creates the tables, the access rules, the game logic and 54 gaming questions.
+2. In the dashboard, open **SQL Editor → New query**, paste all of [`supabase/schema.sql`](supabase/schema.sql) and click **Run**. This creates the tables, the access rules, the game logic and 60 hard gaming questions.
    Re-running it later resets teams, questions and the game. Quiz master accounts are kept.
-   **Already set up with teams and players?** Run [`supabase/upgrade.sql`](supabase/upgrade.sql) instead to get the new features (Sudden Death mode, Guess the Image, near miss, buzzer heat, Final Showdown). It keeps teams, codes, players and questions, and puts the game back in the lobby.
+   **Already set up with teams and players?** Run [`supabase/upgrade.sql`](supabase/upgrade.sql) instead. It brings in every new feature, the security fixes and the 60-question set, keeps teams, codes and players, and puts the game back in the lobby. Run it before a game starts, not during one.
 3. Create your quiz master login: **Authentication → Users → Add user**, then enter your email and a password.
 4. Copy that user's **UID** and run this in the SQL Editor:
    ```sql
@@ -62,6 +62,16 @@ Any question can have a picture or a sound clip (up to 10 MB), for example a blu
 - A team's code is only needed to join. Each phone then gets its own secret key for buzzing and answering, checked on the server. Callsigns are public; keys are never readable.
 - Everything that changes the game requires a signed-in account listed in `admins`.
 - The game rules (marking, points, buzz order, deadlines, elimination) run in the database on the server clock, so a modified browser can't cheat them. Open screens only ask the server to move on once a deadline has passed.
+- A team holds at most 8 players, so a leaked code can't flood the game with fake players.
+- The `question-media` bucket only takes pictures and audio up to 10 MB; quiz masters alone can upload.
+- `vercel.json` sends browser security headers: a strict Content Security Policy (scripts only from this site, data only to Supabase), no framing by other sites, HTTPS only, and no camera, microphone or location access.
+
+Do these once in the Supabase dashboard:
+- **Authentication → Sign In / Providers:** turn off **Allow new users to sign up**.
+- **Authentication → Attack Protection** (or Password Security): turn on **leaked password protection** and use a long, unique password for the quiz master account.
+- Never put the `service_role` key in the site or in Vercel's environment variables. The site only needs the anon key.
+
+What no web game can fully stop: someone reading a question aloud to another team, a player writing a script that taps the buzzer the instant a question appears, or opening a Guess the Image picture's link directly to see it unblurred.
 
 ## Scripts
 

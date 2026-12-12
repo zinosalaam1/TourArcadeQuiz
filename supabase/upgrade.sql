@@ -1,7 +1,9 @@
 -- Tour Arcade Quiz: one-time upgrade to the version with Sudden Death mode, Guess the Image,
--- near miss, buzzer heat and the Final Showdown.
--- Use this INSTEAD of schema.sql when the database already has your teams, players and questions:
--- nothing is deleted. Safe to run more than once.
+-- near miss, buzzer heat, the Final Showdown, the security fixes and the new question set.
+-- Use this INSTEAD of schema.sql on a database that already has your teams and players.
+-- Teams, codes, players and quiz master logins are kept. Questions are replaced with the new
+-- 60-question set and the game goes back to the lobby, so run it before a game, not during one.
+-- Safe to run more than once.
 -- (A brand-new project still uses schema.sql.)
 
 alter table teams        add column if not exists lives int not null default 3;
@@ -287,6 +289,10 @@ begin
 
   select * into p from players where lower(players.callsign) = lower(cs);
   if p.id is null then
+    -- Stops one leaked code from flooding a team (and the scoreboard) with fake players.
+    if (select count(*) from players where players.team_id = t.id) >= 8 then
+      raise exception 'This team is full (8 players). Ask your quiz master.';
+    end if;
     insert into players (team_id, callsign, token) values (t.id, cs, p_token) returning * into p;
   elsif p.token <> p_token or p.team_id <> t.id then
     raise exception 'The callsign "%" is taken. Pick another one.', p.callsign;
@@ -512,3 +518,76 @@ grant execute on function join_team(text, text, uuid), buzz(bigint, uuid), submi
 grant execute on function start_game(), start_next_round(), continue_game(), skip_question(),
   set_questions_per_round(int), set_mode(text), adjust_score(bigint, int), create_team(text, text), reset_game()
   to authenticated;
+
+-- Only pictures and audio up to 10 MB: no web pages or scripts can be stored and served from it.
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('question-media', 'question-media', true, 10485760,
+        array['image/png', 'image/jpeg', 'image/webp', 'image/gif', 'image/avif',
+              'audio/mpeg', 'audio/mp4', 'audio/aac', 'audio/ogg', 'audio/wav', 'audio/x-wav', 'audio/webm'])
+on conflict (id) do update
+  set public = true, file_size_limit = excluded.file_size_limit, allowed_mime_types = excluded.allowed_mime_types;
+
+-- ---------------------------------------------------------------- questions (replaces them all)
+
+delete from questions where true;
+insert into questions (position, question, answer) values
+  ( 1, 'In GTA San Andreas, what is CJ''s real first name?', 'Carl'),
+  ( 2, 'Which blind Triad leader runs the Four Dragons Casino in GTA San Andreas?', 'Wu Zi Mu|Woozie'),
+  ( 3, 'In God of War (2018), what is the name of Kratos''s son?', 'Atreus'),
+  ( 4, 'What breed of dog is Chop, Franklin''s dog in GTA V?', 'Rottweiler'),
+  ( 5, 'Which chess move lets a pawn capture an enemy pawn that has just moved two squares past it?', 'En passant'),
+  ( 6, 'Which Free Fire character is based on Cristiano Ronaldo?', 'Chrono'),
+  ( 7, 'Which studio developed Call of Duty: Mobile?', 'TiMi Studios|TiMi|TiMi Studio Group'),
+  ( 8, 'Name either of the two men who shared the highest overall rating (91) when EA Sports FC 26 launched.', 'Salah|Mohamed Salah|Mbappe|Mbappé|Kylian Mbappe|Kylian Mbappé'),
+  ( 9, 'In God of War (2018), what is the name of the talking head who travels with Kratos and his son?', 'Mimir'),
+  (10, 'Which world chess champion lost a match to IBM''s Deep Blue in 1997?', 'Kasparov|Garry Kasparov'),
+  (11, 'What is the name of the battle royale map that launched with Call of Duty: Mobile?', 'Isolated'),
+  (12, 'In GTA San Andreas, which fast-food chain is Big Smoke''s famous "two number 9s" order from?', 'Cluckin'' Bell|Cluckin Bell|Clucking Bell'),
+  (13, 'Which Free Fire character is based on a real Brazilian DJ?', 'Alok|DJ Alok'),
+  (14, 'In GTA V, what is the surname of Michael''s psychiatrist?', 'Friedlander|Dr Friedlander|Isiah Friedlander'),
+  (15, 'Who is the cover star of the Standard Edition of EA Sports FC 27?', 'Mbappe|Mbappé|Kylian Mbappe|Kylian Mbappé'),
+  (16, 'How many different first moves can White make at the start of a chess game?', '20|twenty'),
+  (17, 'In God of War (2018), what is the name of Kratos''s late wife, whose ashes they carry?', 'Faye|Laufey'),
+  (18, 'What is the real name of the Task Force 141 operator known as Ghost?', 'Simon Riley|Simon|Riley'),
+  (19, 'In what year is GTA San Andreas set?', '1992'),
+  (20, 'How many players drop into a standard Free Fire battle royale match?', '50|fifty'),
+  (21, 'What is the name of the fictional social network in GTA V?', 'Lifeinvader|Life Invader'),
+  (22, 'What chess term describes a position where any move you make will worsen your position?', 'Zugzwang'),
+  (23, 'Which god is the main antagonist of God of War Ragnarök?', 'Odin'),
+  (24, 'Which Barcelona midfielder shared the top women''s rating (91) in FC 26 with Alexia Putellas?', 'Bonmati|Bonmatí|Aitana Bonmati|Aitana Bonmatí'),
+  (25, 'What is the premium currency in Call of Duty: Mobile called?', 'CP|COD Points|Call of Duty Points'),
+  (26, 'Which corrupt C.R.A.S.H. officer in GTA San Andreas was voiced by Samuel L. Jackson?', 'Tenpenny|Frank Tenpenny|Officer Tenpenny'),
+  (27, 'Which studio originally developed Free Fire?', '111 Dots Studio|111 Dots Studios|111 Dots|111dots'),
+  (28, 'What is the final heist of GTA V''s story called?', 'The Big Score|Big Score'),
+  (29, 'Who became the youngest undisputed world chess champion in December 2024?', 'Gukesh|D Gukesh|Gukesh D|Gukesh Dommaraju|Dommaraju Gukesh'),
+  (30, 'Which studio develops the God of War series?', 'Santa Monica Studio|Santa Monica|Sony Santa Monica'),
+  (31, 'In Elden Ring, which demigod rules Stormveil Castle?', 'Godrick|Godrick the Grafted'),
+  (32, 'In which year was Call of Duty: Mobile released worldwide?', '2019'),
+  (33, 'In GTA San Andreas, which rapper steals Madd Dogg''s rhyme book?', 'OG Loc|Jeffrey|Jeffrey Cross'),
+  (34, 'EA Sports FC replaced which long-running football game series?', 'FIFA'),
+  (35, 'What is the name of the axe Kratos wields in God of War (2018)?', 'Leviathan Axe|Leviathan'),
+  (36, 'What is the name of Free Fire''s original battle royale map?', 'Bermuda'),
+  (37, 'What is the fastest possible checkmate in chess called?', 'Fool''s Mate|Fools Mate|Fool Mate'),
+  (38, 'Who is the main playable character of Red Dead Redemption 2?', 'Arthur Morgan|Arthur'),
+  (39, 'Which GTA V protagonist is a former bank robber living under witness protection?', 'Michael|Michael De Santa|Michael Townley'),
+  (40, 'Which classic Call of Duty map, a nuclear test town full of mannequins, is in Call of Duty: Mobile?', 'Nuketown|Nuke Town'),
+  (41, 'What is the name of PUBG''s original 8x8 km island map?', 'Erangel'),
+  (42, 'After the death of his family, Kratos became known as the Ghost of where?', 'Sparta|The Ghost of Sparta|Ghost of Sparta'),
+  (43, 'Which chess opening starts 1.e4 c5?', 'Sicilian|Sicilian Defence|Sicilian Defense'),
+  (44, 'Which purple-wearing gang are the main rivals of the Grove Street Families?', 'Ballas'),
+  (45, 'What is the name of the higher-graphics version of Free Fire released in 2021?', 'Free Fire MAX|FF MAX|MAX'),
+  (46, 'In chess notation, which letter stands for the knight?', 'N'),
+  (47, 'In which year was GTA V first released?', '2013'),
+  (48, 'In Minecraft, what item do you throw to find a stronghold?', 'Eye of Ender|Eyes of Ender|Ender Eye'),
+  (49, 'In EA Sports FC, what does UT stand for in the most popular online mode?', 'Ultimate Team'),
+  (50, 'In God of War (2018), what name did the giants give Atreus?', 'Loki'),
+  (51, 'What is Captain Price''s first name in Call of Duty?', 'John|John Price'),
+  (52, 'What was Fortnite''s original co-op PvE mode called?', 'Save the World'),
+  (53, 'Which city in GTA San Andreas is based on Las Vegas?', 'Las Venturas'),
+  (54, 'In Valorant, what is the bomb that attackers plant called?', 'Spike|The Spike'),
+  (55, 'In GTA V, what is the name of the bank vault robbed in the final heist?', 'Union Depository'),
+  (56, 'Which company publishes Free Fire?', 'Garena'),
+  (57, 'What do you call a draw where the player to move has no legal moves but is not in check?', 'Stalemate'),
+  (58, 'Which company developed Elden Ring?', 'FromSoftware|From Software'),
+  (59, 'In the Greek-era God of War games, which weapons are chained to Kratos''s arms?', 'Blades of Chaos|Chaos Blades'),
+  (60, 'On which day of September 2026 did EA Sports FC 27 launch worldwide?', '25|25th|September 25|September 25th|25 September|25th September');

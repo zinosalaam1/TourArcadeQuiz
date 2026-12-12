@@ -6,8 +6,8 @@ import { Logo } from "../components/Stage";
 import { HeroStage, PixelBot, PixelHeart } from "../components/Arcade3D";
 
 const TOPICS = [
-  "Nintendo", "Minecraft", "Fortnite", "Pokémon", "Halo", "Street Fighter", "Zelda", "Call of Duty",
-  "Among Us", "Grand Theft Auto", "Sonic", "League of Legends", "Retro arcade", "Esports",
+  "Call of Duty: Mobile", "Free Fire", "EA Sports FC 27", "GTA San Andreas", "Chess", "GTA V", "God of War",
+  "PUBG", "Elden Ring", "Red Dead Redemption 2", "Fortnite", "Valorant", "Minecraft",
 ];
 
 export default function Landing() {

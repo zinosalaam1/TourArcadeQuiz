@@ -25,6 +25,9 @@ type Draft = {
 
 const BUCKET = "question-media";
 const MAX_MB = 10;
+// Keep in step with allowed_mime_types on the question-media bucket in schema.sql.
+const TYPES = ["image/png", "image/jpeg", "image/webp", "image/gif", "image/avif",
+  "audio/mpeg", "audio/mp4", "audio/aac", "audio/ogg", "audio/wav", "audio/x-wav", "audio/webm"];
 const blank: Draft = { id: null, question: "", answer: "", media_url: null, media_type: null, reveal: false, file: null };
 
 // Files live in our bucket; links pasted from elsewhere are left alone.
@@ -166,7 +169,7 @@ export default function QuestionManager() {
             )}
             <input
               type="file"
-              accept="image/*,audio/*"
+              accept={TYPES.join(",")}
               className="block w-full text-sm text-haze file:mr-3 file:rounded-lg file:border-0 file:bg-panel-raised file:px-3 file:py-2 file:text-chalk"
               onChange={(e) => {
                 const file = e.target.files?.[0] ?? null;
@@ -174,9 +177,9 @@ export default function QuestionManager() {
                   e.target.value = "";
                   return setError(`That file is over ${MAX_MB} MB. Use a smaller picture or a shorter clip.`);
                 }
-                if (file && !/^(image|audio)\//.test(file.type)) {
+                if (file && !TYPES.includes(file.type)) {
                   e.target.value = "";
-                  return setError("Pick a picture or an audio file.");
+                  return setError("Use a PNG, JPG, WebP, GIF or AVIF picture, or an MP3, M4A, AAC, OGG, WAV or WebM clip.");
                 }
                 setError("");
                 setDraft({ ...draft, file });

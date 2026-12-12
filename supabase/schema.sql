@@ -393,6 +393,10 @@ begin
 
   select * into p from players where lower(players.callsign) = lower(cs);
   if p.id is null then
+    -- Stops one leaked code from flooding a team (and the scoreboard) with fake players.
+    if (select count(*) from players where players.team_id = t.id) >= 8 then
+      raise exception 'This team is full (8 players). Ask your quiz master.';
+    end if;
     insert into players (team_id, callsign, token) values (t.id, cs, p_token) returning * into p;
   elsif p.token <> p_token or p.team_id <> t.id then
     raise exception 'The callsign "%" is taken. Pick another one.', p.callsign;
@@ -653,8 +657,13 @@ grant execute on function start_game(), start_next_round(), continue_game(), ski
   to authenticated;
 
 -- Picture and sound clips for questions. Public to view (file names are random), only quiz masters upload.
-insert into storage.buckets (id, name, public) values ('question-media', 'question-media', true)
-on conflict (id) do update set public = true;
+-- Only pictures and audio up to 10 MB: no web pages or scripts can be stored and served from it.
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('question-media', 'question-media', true, 10485760,
+        array['image/png', 'image/jpeg', 'image/webp', 'image/gif', 'image/avif',
+              'audio/mpeg', 'audio/mp4', 'audio/aac', 'audio/ogg', 'audio/wav', 'audio/x-wav', 'audio/webm'])
+on conflict (id) do update
+  set public = true, file_size_limit = excluded.file_size_limit, allowed_mime_types = excluded.allowed_mime_types;
 drop policy if exists "quiz masters add question media" on storage.objects;
 drop policy if exists "quiz masters change question media" on storage.objects;
 drop policy if exists "quiz masters remove question media" on storage.objects;
@@ -680,60 +689,66 @@ end $$;
 insert into game_session (id) values (1);
 
 insert into questions (position, question, answer) values
-  ( 1, 'What is the name of the plumber hero of Nintendo''s Super Mario series?', 'Mario'),
-  ( 2, 'Which company makes the PlayStation?', 'Sony'),
-  ( 3, 'In Minecraft, which green creature explodes when it gets close to you?', 'Creeper'),
-  ( 4, 'What colour is Sonic the Hedgehog?', 'Blue'),
-  ( 5, 'Which company created the Xbox?', 'Microsoft'),
-  ( 6, 'In Pac-Man, what are the four enemies chasing you?', 'Ghosts|Ghost'),
-  ( 7, 'What is the best-selling video game of all time?', 'Minecraft'),
-  ( 8, 'In which game do players jump out of a Battle Bus?', 'Fortnite'),
-  ( 9, 'What is the name of Mario''s brother?', 'Luigi'),
-  (10, 'Which yellow Electric-type Pokémon is Ash''s partner?', 'Pikachu'),
-  (11, 'In what year was the original PlayStation released in Japan?', '1994'),
-  (12, 'In Tetris, how many blocks make up each piece?', '4|four'),
-  (13, 'Which game series stars the soldier Master Chief?', 'Halo'),
-  (14, 'What is the name of the green-clad hero of The Legend of Zelda?', 'Link'),
-  (15, 'Which Nintendo console from 2017 can be played both docked to a TV and handheld?', 'Nintendo Switch|Switch'),
-  (16, 'In Among Us, what are the players secretly eliminating the crew called?', 'Impostor|Impostors|Imposter|Imposters'),
-  (17, 'What is the name of Mario''s green dinosaur companion?', 'Yoshi'),
-  (18, 'Which fictional city is Grand Theft Auto V set in?', 'Los Santos'),
-  (19, 'Which company developed Fortnite?', 'Epic Games|Epic'),
-  (20, 'What is the name of the spiky, fire-breathing king who is Mario''s main enemy?', 'Bowser'),
-  (21, 'In gaming, what does NPC stand for?', 'Non-player character|Non-playable character|Non player character'),
-  (22, 'In gaming, what does FPS stand for as a type of game?', 'First-person shooter|First person shooter'),
-  (23, 'What is the name of Sonic''s two-tailed fox friend?', 'Tails'),
-  (24, 'Name a Pokémon type that is super effective against Water types.', 'Electric|Grass'),
-  (25, 'In Minecraft, which block do you need to build a Nether portal?', 'Obsidian'),
-  (26, 'Which company publishes the Call of Duty series?', 'Activision|Activision Blizzard'),
-  (27, 'In Pac-Man, what do you eat to make the ghosts turn blue?', 'Power pellet|Power pellets|Power pill|Energizer'),
-  (28, 'What is the name of the Spartan warrior hero of the God of War series?', 'Kratos'),
-  (29, 'Which game series features the stealth soldier Solid Snake?', 'Metal Gear|Metal Gear Solid'),
-  (30, 'Which battle royale game is famous for its island map Erangel?', 'PUBG|PlayerUnknown''s Battlegrounds|Battlegrounds'),
-  (31, 'In Angry Birds, which animals are the birds attacking?', 'Pigs|Pig'),
-  (32, 'What is the in-game currency of Fortnite called?', 'V-Bucks|VBucks'),
-  (33, 'Which Nintendo home console launched in North America in 1985?', 'NES|Nintendo Entertainment System'),
-  (34, 'In Super Mario, which item makes Mario grow bigger?', 'Mushroom|Super Mushroom'),
-  (35, 'Which game series stars the adventurer Lara Croft?', 'Tomb Raider'),
-  (36, 'Which Pokémon is number 1 in the National Pokédex?', 'Bulbasaur'),
-  (37, 'Which company makes the Grand Theft Auto games?', 'Rockstar Games|Rockstar'),
-  (38, 'What is the first name of the bounty hunter heroine of the Metroid series?', 'Samus|Samus Aran'),
-  (39, 'Which Nintendo series has you living in a village with Tom Nook?', 'Animal Crossing'),
-  (40, 'What colour is the ghost Blinky in Pac-Man?', 'Red'),
-  (41, 'What is the name of Valve''s PC game store and launcher?', 'Steam'),
-  (42, 'In Mario Kart, which item hunts down the racer in first place?', 'Blue shell|Spiny shell|Blue spiny shell'),
-  (43, 'What is the name of the princess Mario usually rescues?', 'Peach|Princess Peach'),
-  (44, 'Which company created Sonic the Hedgehog?', 'Sega'),
-  (45, 'In gaming, what does RPG stand for?', 'Role-playing game|Role playing game'),
-  (46, 'Which 2016 mobile game had players catching creatures out in the real world using GPS?', 'Pokémon Go|Pokemon Go'),
-  (47, 'What is the name of the main villain of The Legend of Zelda who wants the Triforce?', 'Ganon|Ganondorf'),
-  (48, 'What is the name of the pink, round Nintendo hero who swallows enemies to copy their powers?', 'Kirby'),
-  (49, 'Which company made the Game Boy?', 'Nintendo'),
-  (50, 'In Minecraft, which dimension is home to the Ender Dragon?', 'The End|End'),
-  (51, 'Which esports game has teams of five trying to destroy the enemy Nexus?', 'League of Legends|LoL|League'),
-  (52, 'What do players usually type at the end of a match, short for "good game"?', 'GG'),
-  (53, 'Which game series features the Covenant and the ring-shaped worlds?', 'Halo'),
-  (54, 'In the Street Fighter series, which character shouts "Hadouken" and wears a white gi with a red headband?', 'Ryu');
+  ( 1, 'In GTA San Andreas, what is CJ''s real first name?', 'Carl'),
+  ( 2, 'Which blind Triad leader runs the Four Dragons Casino in GTA San Andreas?', 'Wu Zi Mu|Woozie'),
+  ( 3, 'In God of War (2018), what is the name of Kratos''s son?', 'Atreus'),
+  ( 4, 'What breed of dog is Chop, Franklin''s dog in GTA V?', 'Rottweiler'),
+  ( 5, 'Which chess move lets a pawn capture an enemy pawn that has just moved two squares past it?', 'En passant'),
+  ( 6, 'Which Free Fire character is based on Cristiano Ronaldo?', 'Chrono'),
+  ( 7, 'Which studio developed Call of Duty: Mobile?', 'TiMi Studios|TiMi|TiMi Studio Group'),
+  ( 8, 'Name either of the two men who shared the highest overall rating (91) when EA Sports FC 26 launched.', 'Salah|Mohamed Salah|Mbappe|Mbappé|Kylian Mbappe|Kylian Mbappé'),
+  ( 9, 'In God of War (2018), what is the name of the talking head who travels with Kratos and his son?', 'Mimir'),
+  (10, 'Which world chess champion lost a match to IBM''s Deep Blue in 1997?', 'Kasparov|Garry Kasparov'),
+  (11, 'What is the name of the battle royale map that launched with Call of Duty: Mobile?', 'Isolated'),
+  (12, 'In GTA San Andreas, which fast-food chain is Big Smoke''s famous "two number 9s" order from?', 'Cluckin'' Bell|Cluckin Bell|Clucking Bell'),
+  (13, 'Which Free Fire character is based on a real Brazilian DJ?', 'Alok|DJ Alok'),
+  (14, 'In GTA V, what is the surname of Michael''s psychiatrist?', 'Friedlander|Dr Friedlander|Isiah Friedlander'),
+  (15, 'Who is the cover star of the Standard Edition of EA Sports FC 27?', 'Mbappe|Mbappé|Kylian Mbappe|Kylian Mbappé'),
+  (16, 'How many different first moves can White make at the start of a chess game?', '20|twenty'),
+  (17, 'In God of War (2018), what is the name of Kratos''s late wife, whose ashes they carry?', 'Faye|Laufey'),
+  (18, 'What is the real name of the Task Force 141 operator known as Ghost?', 'Simon Riley|Simon|Riley'),
+  (19, 'In what year is GTA San Andreas set?', '1992'),
+  (20, 'How many players drop into a standard Free Fire battle royale match?', '50|fifty'),
+  (21, 'What is the name of the fictional social network in GTA V?', 'Lifeinvader|Life Invader'),
+  (22, 'What chess term describes a position where any move you make will worsen your position?', 'Zugzwang'),
+  (23, 'Which god is the main antagonist of God of War Ragnarök?', 'Odin'),
+  (24, 'Which Barcelona midfielder shared the top women''s rating (91) in FC 26 with Alexia Putellas?', 'Bonmati|Bonmatí|Aitana Bonmati|Aitana Bonmatí'),
+  (25, 'What is the premium currency in Call of Duty: Mobile called?', 'CP|COD Points|Call of Duty Points'),
+  (26, 'Which corrupt C.R.A.S.H. officer in GTA San Andreas was voiced by Samuel L. Jackson?', 'Tenpenny|Frank Tenpenny|Officer Tenpenny'),
+  (27, 'Which studio originally developed Free Fire?', '111 Dots Studio|111 Dots Studios|111 Dots|111dots'),
+  (28, 'What is the final heist of GTA V''s story called?', 'The Big Score|Big Score'),
+  (29, 'Who became the youngest undisputed world chess champion in December 2024?', 'Gukesh|D Gukesh|Gukesh D|Gukesh Dommaraju|Dommaraju Gukesh'),
+  (30, 'Which studio develops the God of War series?', 'Santa Monica Studio|Santa Monica|Sony Santa Monica'),
+  (31, 'In Elden Ring, which demigod rules Stormveil Castle?', 'Godrick|Godrick the Grafted'),
+  (32, 'In which year was Call of Duty: Mobile released worldwide?', '2019'),
+  (33, 'In GTA San Andreas, which rapper steals Madd Dogg''s rhyme book?', 'OG Loc|Jeffrey|Jeffrey Cross'),
+  (34, 'EA Sports FC replaced which long-running football game series?', 'FIFA'),
+  (35, 'What is the name of the axe Kratos wields in God of War (2018)?', 'Leviathan Axe|Leviathan'),
+  (36, 'What is the name of Free Fire''s original battle royale map?', 'Bermuda'),
+  (37, 'What is the fastest possible checkmate in chess called?', 'Fool''s Mate|Fools Mate|Fool Mate'),
+  (38, 'Who is the main playable character of Red Dead Redemption 2?', 'Arthur Morgan|Arthur'),
+  (39, 'Which GTA V protagonist is a former bank robber living under witness protection?', 'Michael|Michael De Santa|Michael Townley'),
+  (40, 'Which classic Call of Duty map, a nuclear test town full of mannequins, is in Call of Duty: Mobile?', 'Nuketown|Nuke Town'),
+  (41, 'What is the name of PUBG''s original 8x8 km island map?', 'Erangel'),
+  (42, 'After the death of his family, Kratos became known as the Ghost of where?', 'Sparta|The Ghost of Sparta|Ghost of Sparta'),
+  (43, 'Which chess opening starts 1.e4 c5?', 'Sicilian|Sicilian Defence|Sicilian Defense'),
+  (44, 'Which purple-wearing gang are the main rivals of the Grove Street Families?', 'Ballas'),
+  (45, 'What is the name of the higher-graphics version of Free Fire released in 2021?', 'Free Fire MAX|FF MAX|MAX'),
+  (46, 'In chess notation, which letter stands for the knight?', 'N'),
+  (47, 'In which year was GTA V first released?', '2013'),
+  (48, 'In Minecraft, what item do you throw to find a stronghold?', 'Eye of Ender|Eyes of Ender|Ender Eye'),
+  (49, 'In EA Sports FC, what does UT stand for in the most popular online mode?', 'Ultimate Team'),
+  (50, 'In God of War (2018), what name did the giants give Atreus?', 'Loki'),
+  (51, 'What is Captain Price''s first name in Call of Duty?', 'John|John Price'),
+  (52, 'What was Fortnite''s original co-op PvE mode called?', 'Save the World'),
+  (53, 'Which city in GTA San Andreas is based on Las Vegas?', 'Las Venturas'),
+  (54, 'In Valorant, what is the bomb that attackers plant called?', 'Spike|The Spike'),
+  (55, 'In GTA V, what is the name of the bank vault robbed in the final heist?', 'Union Depository'),
+  (56, 'Which company publishes Free Fire?', 'Garena'),
+  (57, 'What do you call a draw where the player to move has no legal moves but is not in check?', 'Stalemate'),
+  (58, 'Which company developed Elden Ring?', 'FromSoftware|From Software'),
+  (59, 'In the Greek-era God of War games, which weapons are chained to Kratos''s arms?', 'Blades of Chaos|Chaos Blades'),
+  (60, 'On which day of September 2026 did EA Sports FC 27 launch worldwide?', '25|25th|September 25|September 25th|25 September|25th September');
 
 -- First time only: make yourself the quiz master (re-running this file keeps quiz masters).
 -- insert into admins (user_id) select id from auth.users where email = 'your-email@example.com';
