@@ -160,7 +160,8 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (!deadline) return;
     const id = setInterval(() => {
-      if (Date.now() > Date.parse(deadline) + 300) supabase.rpc("tick");
+      // .then() is what sends it: Supabase requests are lazy and never go out unless awaited.
+      if (Date.now() > Date.parse(deadline) + 300) supabase.rpc("tick").then();
     }, 1000);
     return () => clearInterval(id);
   }, [deadline]);
