@@ -64,10 +64,10 @@ export interface GameSession {
 }
 
 /** Keep in step with quiz_seconds() and the points in supabase/schema.sql. */
-export const SECONDS = { buzz: 15, answer: 20, reveal: 5 };
+export const SECONDS = { buzz: 10, answer: 12, reveal: 4 };
 /** The Sudden Death final between the last two teams (_secs in schema.sql). */
-export const FINAL_SECONDS = { buzz: 8, answer: 12 };
-export const REVEAL_SECONDS = 15;
+export const FINAL_SECONDS = { buzz: 6, answer: 8 };
+export const REVEAL_SECONDS = 10;
 export const MIN_TEAMS = 4;
 export const LIVES = 3;
 export const RULES = [
@@ -94,6 +94,9 @@ interface GameContextType {
   error: string | null;
   live: boolean;
   reload: () => Promise<void>;
+  loadTeams: () => Promise<void>;
+  /** Apply a game state a server function returned, ahead of the realtime update. */
+  applySession: (s: GameSession) => void;
 }
 
 const GameContext = createContext<GameContextType | undefined>(undefined);
@@ -129,6 +132,12 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     setError(null);
     setSession(data as GameSession);
   }, []);
+
+  // Ignore a state older than the one shown, e.g. a buzz reply arriving after a newer realtime update.
+  const applySession = useCallback(
+    (s: GameSession) => setSession((cur) => (cur && Date.parse(cur.updated_at) > Date.parse(s.updated_at) ? cur : s)),
+    [],
+  );
 
   const reload = useCallback(async () => {
     await Promise.all([loadTeams(), loadPlayers(), loadSession()]);
@@ -167,7 +176,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
   }, [deadline]);
 
   return (
-    <GameContext.Provider value={{ teams, players, session, loading, error, live, reload }}>{children}</GameContext.Provider>
+    <GameContext.Provider value={{ teams, players, session, loading, error, live, reload, applySession, loadTeams }}>{children}</GameContext.Provider>
   );
 }
 

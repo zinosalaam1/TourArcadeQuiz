@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { useNavigate } from "react-router";
 import { AnimatePresence, motion } from "motion/react";
 import { LogOut, Send, Volume2, VolumeX } from "lucide-react";
-import { MIN_TEAMS, rulesFor, useGame } from "../contexts/GameContext";
+import { GameSession, MIN_TEAMS, rulesFor, useGame } from "../contexts/GameContext";
 import Scoreboard from "../components/Scoreboard";
 import { BuzzRace, LastResult, LiveDot, Lives, Logo, Notice, PhaseHeadline, Timer } from "../components/Stage";
 import { Intro } from "../components/Showtime";
@@ -24,7 +24,7 @@ const SKIN_KEY = "tourarcade.skin";
 
 export default function TeamView() {
   const navigate = useNavigate();
-  const { teams, session, loading, error } = useGame();
+  const { teams, session, loading, error, applySession, loadTeams } = useGame();
   const [pass] = useState(teamPass.get);
   const [answer, setAnswer] = useState("");
   const [busy, setBusy] = useState(false);
@@ -88,9 +88,15 @@ export default function TeamView() {
     sound.play("buzz");
     vibrate(60);
     setHit((h) => h + 1);
-    if (!(await call("buzz", {}))) {
+    setActionError("");
+    const { data, error } = await supabase.rpc("buzz", { p_player_id: pass.playerId, p_token: pass.token });
+    if (error) {
+      setActionError(error.message);
       sound.play("denied");
       vibrate([40, 40, 40]);
+    } else if (data) {
+      applySession(data as GameSession); // show the answer box now, not when realtime catches up
+      loadTeams();
     }
   };
   const pickSkin = (id: string) => {

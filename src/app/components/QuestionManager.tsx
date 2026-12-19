@@ -197,7 +197,7 @@ export default function QuestionManager() {
                 <span>
                   <span className="block font-semibold">Gradual reveal (Guess the Image)</span>
                   <span className="block text-sm text-haze">
-                    The picture starts zoomed in and blurred and clears over 15 seconds. A right answer is worth 20
+                    The picture starts zoomed in and blurred and clears over 10 seconds. A right answer is worth 20
                     at the start, down to 10 once it's clear.
                   </span>
                 </span>

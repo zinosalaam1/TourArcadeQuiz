@@ -239,8 +239,8 @@
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
-  /* The reveal is part of the game: everyone gets the same 15 seconds. */
-  .reveal-image { animation-duration: 15s !important; }
+  /* The reveal is part of the game: everyone gets the same 10 seconds. */
+  .reveal-image { animation-duration: 10s !important; }
 }
 
 /* ================================================================ landing: the 3D stage */
